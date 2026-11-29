@@ -23,6 +23,7 @@ export const st = {
   undo: [],
   redo: [],
   dirty: new Set(),
+  ver: new Map(),  // pageId -> change counter (tells cached page pictures they're out of date)
   nbDirty: false,
   saveTimer: 0,
   action: null,
@@ -88,6 +89,7 @@ export function clampCam() {
 // Saving
 
 export function markDirty(page) {
+  st.ver.set(page.id, (st.ver.get(page.id) || 0) + 1);
   st.dirty.add(page.id);
   st.nbDirty = true;
   scheduleSave();
@@ -99,9 +101,11 @@ export function markNbDirty() {
   scheduleSave();
 }
 
+// Saving copies the whole page into storage, so wait until you pause writing
+// (it's also saved when you leave the note or switch apps).
 export function scheduleSave() {
   clearTimeout(st.saveTimer);
-  st.saveTimer = setTimeout(flush, 600);
+  st.saveTimer = setTimeout(flush, 1200);
 }
 
 export async function flush() {

@@ -105,7 +105,10 @@ export function initEditor({ onClose }) {
   });
 
   new ResizeObserver(() => st.open && resize(false)).observe(stage);
-  onImageReady(() => st.open && requestRender());
+  onImageReady(() => {
+    clearPictures(); // a picture finished loading: page pictures need it
+    if (st.open) requestRender();
+  });
 
   document.querySelectorAll('#editor .tool').forEach((b) => b.addEventListener('click', () => setTool(b.dataset.tool)));
   $('tool-image').addEventListener('click', () => imageInput.click());
@@ -165,6 +168,8 @@ export async function openNotebook(id) {
   nb.pageIds = pages.map((p) => p.id);
   st.touches.clear();
   st.dirty.clear();
+  st.ver.clear();
+  clearPictures();
   st.nbDirty = false;
   $('nb-title').textContent = nb.name;
   hideBanner();
@@ -178,6 +183,7 @@ export async function openNotebook(id) {
 
 async function close() {
   closePopover();
+  clearPictures();
   closeWheel();
   endTextEdit();
   if (st.action) cancelAction();
@@ -259,6 +265,7 @@ function render() {
   const sel = st.selection;
   const fade = st.play ? { rec: st.play.id, t: st.play.audio.currentTime * 1000 } : null;
   const hideId = st.editing ? st.editing.item.id : null;
+  const moving = isMoving();
   for (let i = 0; i < st.pages.length; i++) {
     const top = pageTop(i);
     if (top > vy1 || top + PAGE_H < vy0) continue;
@@ -268,6 +275,16 @@ function render() {
     c.fillStyle = dark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.07)';
     c.fillRect(-1 / z, 0, PAGE_W + 2 / z, PAGE_H + 2 / z);
     const page = st.pages[i];
+    // While scrolling or zooming, paint a ready-made picture of the page instead
+    // of redrawing every stroke each frame. Drawn sharp again once you stop.
+    const special = fade || (sel && sel.pageId === page.id) || (st.editing && st.editing.pageId === page.id);
+    if (moving && !special) {
+      const pc = pagePicture(page, z, dark);
+      if (pc) {
+        c.drawImage(pc.cv, 0, 0, PAGE_W, PAGE_H);
+        continue;
+      }
+    }
     // While a selection is being dragged it is drawn on the overlay instead,
     // unclipped, so it can be carried across to another page.
     const dragging = st.action && ['move', 'scale', 'rotate'].includes(st.action.type);
@@ -282,6 +299,72 @@ function render() {
   positionTextEditor();
   if (st.selection || st.cursor) drawOverlay();
   api.afterRender?.();
+}
+
+// ---- Page pictures for smooth scrolling and zooming
+
+const pictures = new Map(); // pageId -> { cv, z, dpr, dark, ver, paper }
+const MAX_PICTURES = 4;
+const MAX_PICTURE_PX = 12e6; // ~48 MB; bigger (very zoomed-in) pages are drawn directly
+
+function isMoving() {
+  return !!(st.gesture || st.momentum || st.mousePan || st.wheelAt ||
+    (st.action && st.action.type === 'hand' && st.action.moved));
+}
+
+const isZooming = () => !!((st.gesture && st.touches.size >= 2) || st.zoomingWheel);
+
+function pictureKey(page, dark) {
+  return `${st.ver.get(page.id) || 0}|${dark ? 1 : 0}|${st.nb.paper}|${st.nb.paperColor}|${st.dpr}`;
+}
+
+function pagePicture(page, z, dark) {
+  const key = pictureKey(page, dark);
+  let e = pictures.get(page.id);
+  if (e && e.key === key) {
+    // While pinching, a slightly blurry stretched picture is fine: it's redrawn sharp after.
+    if (Math.abs(e.z - z) < 1e-6 || isZooming()) {
+      pictures.delete(page.id);
+      pictures.set(page.id, e); // most recently used
+      return e;
+    }
+  }
+  const w = Math.round(PAGE_W * z * st.dpr), h = Math.round(PAGE_H * z * st.dpr);
+  if (w * h > MAX_PICTURE_PX) return e && e.key === key ? e : null;
+  let cv = e ? e.cv : null;
+  if (!cv) {
+    if (pictures.size >= MAX_PICTURES) {
+      const [oldId, old] = pictures.entries().next().value;
+      pictures.delete(oldId);
+      cv = old.cv; // reuse the oldest canvas
+    } else {
+      cv = document.createElement('canvas');
+    }
+  }
+  pictures.delete(page.id);
+  cv.width = w;
+  cv.height = h;
+  const pctx = cv.getContext('2d', { alpha: false });
+  pctx.setTransform(z * st.dpr, 0, 0, z * st.dpr, 0, 0);
+  drawPage(pctx, page, st.nb, z, null, {});
+  e = { cv, z, key };
+  pictures.set(page.id, e);
+  return e;
+}
+
+/** After a pen stroke is added, paint it onto the page picture too so it stays valid. */
+function addStrokeToPicture(page, stroke, oldKey) {
+  const e = pictures.get(page.id);
+  if (!e || e.key !== oldKey) return;
+  const pctx = e.cv.getContext('2d', { alpha: false });
+  pctx.setTransform(e.z * st.dpr, 0, 0, e.z * st.dpr, 0, 0);
+  drawInkStroke(pctx, stroke);
+  e.key = pictureKey(page, isDark());
+}
+
+function clearPictures() {
+  for (const e of pictures.values()) e.cv.width = e.cv.height = 0;
+  pictures.clear();
 }
 
 function scheduleOverlay() {
@@ -486,9 +569,11 @@ function pressureOf(e) {
 
 // Palm protection. A palm resting near your writing lands and lifts like a
 // finger tap; these rules stop it from triggering undo/redo or scrolling.
-const PEN_QUIET_MS = 1000; // finger taps don't count this long after the Pencil was used
-const PEN_IGNORE_MS = 350; // new touches right after the Pencil lifts are ignored completely
-const PALM_SIZE = 46;      // contacts wider than this (CSS px) are a palm, not a fingertip
+// Kept short so a quick double-tap or two-finger undo right after writing still works.
+const MULTI_TAP_QUIET_MS = 450; // two/three-finger taps this soon after the Pencil are ignored
+const ONE_TAP_QUIET_MS = 180;   // one-finger taps (double-tap, tape) this soon are ignored
+const PEN_IGNORE_MS = 120;      // touches landing this soon after the Pencil lifts are ignored
+const PALM_SIZE = 46;           // contacts wider than this (CSS px) are a palm, not a fingertip
 
 const isPalm = (e) => (e.width || 0) > PALM_SIZE || (e.height || 0) > PALM_SIZE;
 const penRecently = (ms) => performance.now() - (st.lastPen || -1e9) < ms;
@@ -710,6 +795,7 @@ function onPointerUp(e) {
   }
   if (st.mousePan && e.pointerId === st.mousePan.id) {
     st.mousePan = null;
+    requestRender();
     return;
   }
   if (!a || a.pointerId !== e.pointerId) return;
@@ -722,6 +808,15 @@ function onWheel(e) {
   e.preventDefault();
   if (!st.open || st.action) return;
   stopMomentum();
+  // Scrolling with a wheel/trackpad counts as moving; redraw sharp once it stops.
+  st.wheelAt = performance.now();
+  st.zoomingWheel = e.ctrlKey;
+  clearTimeout(st.wheelTimer);
+  st.wheelTimer = setTimeout(() => {
+    st.wheelAt = 0;
+    st.zoomingWheel = false;
+    requestRender();
+  }, 180);
   if (e.ctrlKey) {
     const p = local(e), w = toWorld(p);
     st.cam.z = clamp(st.cam.z * Math.exp(-e.deltaY * 0.01), zMin(), zMax());
@@ -903,6 +998,7 @@ function finishAction() {
     }
     if (!consumed && page && pts.length) {
       const wasEmpty = page.strokes.length === 0 && page.items.length === 0;
+      const oldKey = pictureKey(page, isDark());
       const tx = beginTx();
       touch(tx, page);
       page.strokes.push(a.stroke);
@@ -912,6 +1008,7 @@ function finishAction() {
       } else {
         setPageTransform(ctxMain, a.page);
         drawInkStroke(ctxMain, a.stroke);
+        addStrokeToPicture(page, a.stroke, oldKey);
       }
       // Keep a blank page at the end so you can keep writing.
       if (wasEmpty && a.page === st.pages.length - 1) addPageAt(st.pages.length);
@@ -926,6 +1023,8 @@ function finishAction() {
       handTap(pi, w.x, w.y - pageTop(pi));
     } else if (performance.now() - a.lastT < 60 && Math.hypot(a.vx, a.vy) > 0.2) {
       startMomentum(a.vx, a.vy);
+    } else {
+      requestRender(); // scroll finished: redraw sharp
     }
   } else if (a.type === 'erase') {
     if (!a.moved) eraseAlong(a.last, a.last, a); // a tap erases what's under the pen
@@ -1748,7 +1847,7 @@ function endGesture(cancelled, lastPoint) {
   const now = performance.now();
   if (!cancelled && !g.moved && now - g.t0 < 350) {
     // Ignore taps that are really a palm: right after writing, or a big contact.
-    const palmy = st.palmSeen || penRecently(PEN_QUIET_MS);
+    const palmy = st.palmSeen || penRecently(g.maxN >= 2 ? MULTI_TAP_QUIET_MS : ONE_TAP_QUIET_MS);
     st.palmSeen = false;
     if (palmy) return;
     if (g.maxN >= 2) {
@@ -1762,6 +1861,7 @@ function endGesture(cancelled, lastPoint) {
     return;
   }
   if (now - g.lastT < 60 && Math.hypot(g.vx, g.vy) > 0.2) startMomentum(g.vx, g.vy);
+  else requestRender(); // gesture over: redraw sharp at the new zoom
 }
 
 /** One-finger tap: reveal/hide tape, jump the recording to that note, or deselect. */
@@ -1787,6 +1887,7 @@ function fingerTap(p) {
 }
 
 function startMomentum(vx, vy) {
+  stopMomentum(); // never run two glides at once
   let last = performance.now();
   const step = (t) => {
     const dt = Math.min(32, t - last);
@@ -1797,8 +1898,8 @@ function startMomentum(vx, vy) {
     vx *= decay;
     vy *= decay;
     clampCam();
-    render();
     st.momentum = Math.hypot(vx, vy) > 0.02 ? requestAnimationFrame(step) : 0;
+    render(); // the last frame (momentum 0) is drawn sharp
   };
   st.momentum = requestAnimationFrame(step);
 }

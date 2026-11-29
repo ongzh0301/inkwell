@@ -43,6 +43,12 @@ export function createThemeSwitch() {
   slider.className = 'theme-switch-slider';
   label.append(input, slider);
   const sync = () => {
+    // Switches in closed menus stop listening, so they don't pile up.
+    if (label.isConnected) label._shown = true;
+    else if (label._shown) {
+      window.removeEventListener('themechange', sync);
+      return;
+    }
     input.checked = dark;
     label.classList.toggle('auto', settings.theme === 'auto');
   };

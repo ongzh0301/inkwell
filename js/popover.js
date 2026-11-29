@@ -24,6 +24,12 @@ export function openPopover(anchor, content, { align = 'center', onClose } = {})
   };
   place();
   const onDown = (e) => {
+    // If this panel was already closed (e.g. closed within the same tap it opened on),
+    // remove the stray listener instead of swallowing the tap.
+    if (!current || current.onDown !== onDown) {
+      document.removeEventListener('pointerdown', onDown, true);
+      return;
+    }
     if (el.contains(e.target) || anchor.contains(e.target)) return;
     closedAt = e.timeStamp;
     closePopover();
