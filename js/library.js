@@ -5,7 +5,7 @@ import { PAGE_W, PAGE_H, paperPicker } from './paper.js';
 import { drawPage } from './render.js';
 import { isDue } from './srs.js';
 import { settings, saveSettings } from './settings.js';
-import { uid, fmtDate, $ } from './util.js';
+import { uid, fmtDate, $, freeCanvases } from './util.js';
 import { openDialog, promptDialog, confirmDialog, alertDialog, closeDialog } from './dialog.js';
 import { exportNotebooks, importBackup, printNotebook } from './export.js';
 import { startReview } from './review.js';
@@ -262,6 +262,7 @@ function renderMain() {
   const subj = view.kind === 'subject' ? subjects.find((s) => s.id === view.subjectId) : null;
   title.textContent = query ? 'Search' : subj ? subj.name : view.kind === 'unfiled' ? 'Unfiled' : 'All Notes';
   const list = visibleNotes();
+  freeCanvases(grid); // old thumbnails
   grid.replaceChildren();
   for (const nb of list) grid.append(noteCard(nb));
   empty.hidden = list.length > 0;

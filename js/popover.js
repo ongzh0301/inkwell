@@ -45,6 +45,8 @@ export function closePopover() {
   const c = current;
   current = null;
   document.removeEventListener('pointerdown', c.onDown, true);
+  // Free preview canvases right away (Safari on iPad frees them late).
+  for (const cv of c.el.querySelectorAll('canvas')) cv.width = cv.height = 0;
   c.el.remove();
   c.onClose?.();
 }

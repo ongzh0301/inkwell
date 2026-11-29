@@ -304,8 +304,9 @@ function render() {
 // ---- Page pictures for smooth scrolling and zooming
 
 const pictures = new Map(); // pageId -> { cv, z, dpr, dark, ver, paper }
-const MAX_PICTURES = 4;
-const MAX_PICTURE_PX = 12e6; // ~48 MB; bigger (very zoomed-in) pages are drawn directly
+// Kept small: Safari on iPad has a tight canvas-memory budget.
+const MAX_PICTURES = 3;
+const MAX_PICTURE_PX = 8e6; // ~32 MB each; bigger (very zoomed-in) pages are drawn directly
 
 function isMoving() {
   return !!(st.gesture || st.momentum || st.mousePan || st.wheelAt ||
@@ -384,20 +385,30 @@ function drawOverlay() {
   if (!st.open) return;
   const c = ctxOv, z = st.cam.z, a = st.action;
   c.setTransform(1, 0, 0, 1, 0, 0);
-  c.clearRect(0, 0, cvOv.width, cvOv.height);
 
-  if (a && a.type === 'ink') {
-    if (a.snapped) return;
+  if (a && a.type === 'ink' && !a.snapped) {
+    // While writing, only clear the small area the stroke's tail used last frame
+    // instead of the whole screen (much less work per frame on a 120 Hz iPad).
+    if (st.ovRect) c.clearRect(...st.ovRect);
+    else c.clearRect(0, 0, cvOv.width, cvOv.height);
     setPageTransform(c, a.page);
     c.save();
     c.beginPath();
     c.rect(0, 0, PAGE_W, PAGE_H);
     c.clip();
     c.fillStyle = inkColor(a.stroke.color);
-    a.live.drawTail(c, a.pred);
+    const bb = a.live.drawTail(c, a.pred);
     c.restore();
+    if (bb) {
+      const p0 = toScreen(a.page, bb[0], bb[1]), p1 = toScreen(a.page, bb[2], bb[3]), d = st.dpr;
+      const x = Math.floor(p0.x * d) - 4, y = Math.floor(p0.y * d) - 4;
+      st.ovRect = [x, y, Math.ceil(p1.x * d) + 4 - x, Math.ceil(p1.y * d) + 4 - y];
+    }
     return;
   }
+  st.ovRect = null;
+  c.clearRect(0, 0, cvOv.width, cvOv.height);
+  if (a && a.type === 'ink') return; // snapped shape: drawn on the ink layer
 
   const blue = isDark() ? '#6b97ff' : '#2457d6';
   if (a && a.type === 'lasso' && a.pts.length > 2) {
@@ -573,9 +584,11 @@ function pressureOf(e) {
 const MULTI_TAP_QUIET_MS = 450; // two/three-finger taps this soon after the Pencil are ignored
 const ONE_TAP_QUIET_MS = 180;   // one-finger taps (double-tap, tape) this soon are ignored
 const PEN_IGNORE_MS = 120;      // touches landing this soon after the Pencil lifts are ignored
-const PALM_SIZE = 46;           // contacts wider than this (CSS px) are a palm, not a fingertip
+// Safari on iPad reports a normal fingertip as roughly 40–60 px wide, so only
+// clearly larger contacts count as a palm.
+const PALM_SIZE = 110;
 
-const isPalm = (e) => (e.width || 0) > PALM_SIZE || (e.height || 0) > PALM_SIZE;
+const isPalm = (e) => (e.width || 0) > PALM_SIZE && (e.height || 0) > PALM_SIZE;
 const penRecently = (ms) => performance.now() - (st.lastPen || -1e9) < ms;
 
 function onPointerDown(e) {
@@ -1870,7 +1883,7 @@ function fingerTap(p) {
   if (st.editing) endTextEdit();
   // Finger double-tap: jump back to the previous tool (stands in for Pencil double-tap).
   const now = performance.now(), last = st.lastTap;
-  if (settings.fingerDoubleTap && last && now - last.t < 320 && Math.hypot(p.x - last.x, p.y - last.y) < 40) {
+  if (settings.fingerDoubleTap && last && now - last.t < 380 && Math.hypot(p.x - last.x, p.y - last.y) < 60) {
     st.lastTap = null;
     if (last.tape) toggleTapeAt(last.tape.pi, last.tape.x, last.tape.y, false); // undo the first tap's reveal
     swapToPrevious();

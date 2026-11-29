@@ -139,7 +139,9 @@ export function paperPicker(current, currentColor, onPick, dark = false, { size 
 
   const paint = () => {
     grid.querySelectorAll('.paper-opt').forEach((b) => {
-      b.querySelector('canvas').replaceWith(previewCanvas(b.dataset.paper, currentColor, dark, w));
+      const old = b.querySelector('canvas');
+      old.width = old.height = 0;
+      old.replaceWith(previewCanvas(b.dataset.paper, currentColor, dark, w));
     });
   };
 

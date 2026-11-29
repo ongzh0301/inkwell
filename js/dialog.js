@@ -18,6 +18,7 @@ export function openDialog({ title, body, actions = [], vertical = false, wide =
       done = true;
       finishCurrent = null;
       if (d.open) d.close();
+      for (const cv of d.querySelectorAll('canvas')) cv.width = cv.height = 0; // free paper previews
       resolve(v);
     };
     finishCurrent = finish;

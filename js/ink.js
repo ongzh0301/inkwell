@@ -299,5 +299,15 @@ export class LiveStroke {
       }
     }
     fillSamples(ctx, out, this.prev);
+    // Area touched (page units), so only that part of the overlay is cleared next frame.
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const pts = this.prev ? [this.prev, ...out] : out;
+    for (const s of pts) {
+      if (s.x - s.r < x0) x0 = s.x - s.r;
+      if (s.y - s.r < y0) y0 = s.y - s.r;
+      if (s.x + s.r > x1) x1 = s.x + s.r;
+      if (s.y + s.r > y1) y1 = s.y + s.r;
+    }
+    return pts.length ? [x0, y0, x1, y1] : null;
   }
 }

@@ -3,7 +3,7 @@
 import { PAGE_W, PAGE_H } from './paper.js';
 import { drawPage } from './render.js';
 import * as db from './db.js';
-import { $ } from './util.js';
+import { $, freeCanvases } from './util.js';
 import { openDialog, confirmDialog } from './dialog.js';
 import { st, api, currentPageIndex, markDirty, syncPageIds, newPage, pageIndexById } from './core.js';
 
@@ -44,6 +44,11 @@ export function initPagesPanel() {
 
 export function togglePagesPanel() {
   panel.hidden = !panel.hidden;
+  if (panel.hidden) {
+    freeCanvases(list); // page thumbnails aren't needed while the panel is closed
+    freeCanvases(list);
+  list.replaceChildren();
+  }
   $('btn-pages').classList.toggle('on', !panel.hidden);
   if (!panel.hidden) rebuild();
 }

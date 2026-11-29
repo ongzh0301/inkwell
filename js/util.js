@@ -7,6 +7,20 @@ export const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 
 export const $ = (id) => document.getElementById(id);
 
+/**
+ * Frees the memory of every <canvas> inside `root` right away. Safari on iPad
+ * has a tight budget for canvas memory and frees removed canvases late, which
+ * slowly makes the app sluggish; shrinking them to 0×0 releases it immediately.
+ */
+export function freeCanvases(root) {
+  if (!root) return;
+  const list = root.tagName === 'CANVAS' ? [root] : root.querySelectorAll('canvas');
+  for (const cv of list) {
+    cv.width = 0;
+    cv.height = 0;
+  }
+}
+
 export function fmtDate(ts) {
   const d = new Date(ts), now = new Date();
   const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });

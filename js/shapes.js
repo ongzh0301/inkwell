@@ -26,6 +26,77 @@ function rdp(P, tol, a = 0, b = P.length - 1, out = null) {
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
+const DEG = Math.PI / 180;
+
+/** Turns b around a to exactly 0°/45°/90°… if it's within `tol` of one. */
+function snapAngle(a, b, tol = 4 * DEG) {
+  const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy);
+  if (len < 1) return b;
+  const ang = Math.atan2(dy, dx), step = Math.PI / 4;
+  const near = Math.round(ang / step) * step;
+  if (Math.abs(ang - near) > tol) return b;
+  return { x: a.x + Math.cos(near) * len, y: a.y + Math.sin(near) * len };
+}
+
+/**
+ * Is this stroke a straight line? Fits a line through all the points (not just
+ * first-to-last) and ignores the little hooks a Pencil makes when it lands and
+ * when you stop to hold, so slightly wobbly real lines are still recognised.
+ */
+function fitLine(P, L) {
+  // Leave out the first/last bit of the path (where hooks happen) for the fit.
+  const trim = Math.min(14, 0.12 * L);
+  const cum = [0];
+  for (let i = 1; i < P.length; i++) cum.push(cum[i - 1] + dist(P[i], P[i - 1]));
+  let T = P.filter((_, i) => cum[i] >= trim && cum[i] <= L - trim);
+  if (T.length < 3) T = P;
+
+  let mx = 0, my = 0;
+  for (const p of T) {
+    mx += p.x;
+    my += p.y;
+  }
+  mx /= T.length;
+  my /= T.length;
+  let sxx = 0, syy = 0, sxy = 0;
+  for (const p of T) {
+    sxx += (p.x - mx) ** 2;
+    syy += (p.y - my) ** 2;
+    sxy += (p.x - mx) * (p.y - my);
+  }
+  const th = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+  const ux = Math.cos(th), uy = Math.sin(th);
+
+  // How far the middle part strays from the fitted line, and how long the line is.
+  let maxDev = 0, rms = 0;
+  for (const p of T) {
+    const d = Math.abs((p.x - mx) * uy - (p.y - my) * ux);
+    maxDev = Math.max(maxDev, d);
+    rms += d * d;
+  }
+  rms = Math.sqrt(rms / T.length);
+  let tMin = Infinity, tMax = -Infinity;
+  for (const p of P) {
+    const t = (p.x - mx) * ux + (p.y - my) * uy;
+    tMin = Math.min(tMin, t);
+    tMax = Math.max(tMax, t);
+  }
+  const extent = tMax - tMin;
+  if (extent < 12) return null;
+  const straight = maxDev < Math.max(4, 0.07 * extent) && rms < Math.max(2, 0.03 * extent);
+  // Most of the path should run along the line (hooks and a wobble are fine; a U-turn isn't).
+  if (!straight || extent < 0.72 * L) return null;
+
+  // Ends: where the stroke started and finished, placed on the fitted line.
+  const at = (p) => {
+    const t = (p.x - mx) * ux + (p.y - my) * uy;
+    return { x: mx + ux * t, y: my + uy * t };
+  };
+  const a = at(P[0]);
+  const b = snapAngle(a, at(P[P.length - 1]));
+  return { kind: 'line', a, b };
+}
+
 /** Returns a shape description, or null if the stroke doesn't look like a shape. */
 export function snapShape(flat) {
   const P = [];
@@ -49,10 +120,8 @@ export function snapShape(flat) {
   const first = P[0], last = P[P.length - 1];
 
   // Straight line
-  const dx = last.x - first.x, dy = last.y - first.y, len = Math.hypot(dx, dy) || 1e-9;
-  let maxDev = 0;
-  for (const p of P) maxDev = Math.max(maxDev, Math.abs((p.x - first.x) * dy - (p.y - first.y) * dx) / len);
-  if (maxDev < Math.max(3, 0.06 * L) && len > 0.8 * L) return { kind: 'line', a: { ...first }, b: { ...last } };
+  const line = fitLine(P, L);
+  if (line) return line;
 
   const closed = dist(first, last) < Math.max(0.2 * L, 14);
   if (closed) {
@@ -112,7 +181,9 @@ export function adjustShape(s, from, to) {
   if (s.kind === 'line') {
     const moveB = dist(from, s.b) <= dist(from, s.a);
     const end = moveB ? s.b : s.a;
-    const moved = { x: end.x + to.x - from.x, y: end.y + to.y - from.y };
+    const fixed = moveB ? s.a : s.b;
+    // Follows the pen, and settles on exactly horizontal/vertical/45° when close.
+    const moved = snapAngle(fixed, { x: end.x + to.x - from.x, y: end.y + to.y - from.y });
     return moveB ? { ...s, b: moved } : { ...s, a: moved };
   }
   const [bx0, by0, bx1, by1] = bboxOf(s);
