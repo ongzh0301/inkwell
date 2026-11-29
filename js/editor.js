@@ -484,7 +484,17 @@ function pressureOf(e) {
   return k === 1 ? p : Math.pow(p, k);
 }
 
+// Palm protection. A palm resting near your writing lands and lifts like a
+// finger tap; these rules stop it from triggering undo/redo or scrolling.
+const PEN_QUIET_MS = 1000; // finger taps don't count this long after the Pencil was used
+const PEN_IGNORE_MS = 350; // new touches right after the Pencil lifts are ignored completely
+const PALM_SIZE = 46;      // contacts wider than this (CSS px) are a palm, not a fingertip
+
+const isPalm = (e) => (e.width || 0) > PALM_SIZE || (e.height || 0) > PALM_SIZE;
+const penRecently = (ms) => performance.now() - (st.lastPen || -1e9) < ms;
+
 function onPointerDown(e) {
+  if (e.pointerType === 'pen') st.lastPen = performance.now();
   if (!st.open || e.target.closest('.stage-ui')) return;
   if (closedByThis(e)) return; // this tap only closed a colour/size panel
   stopMomentum();
@@ -492,10 +502,13 @@ function onPointerDown(e) {
   const p = local(e);
 
   if (e.pointerType === 'touch') {
-    // Palm rejection: while the pen is down, fingers do nothing.
+    // Palm rejection: while the pen is down (or just lifted), fingers do nothing.
     if (st.action && st.action.pointerType !== 'touch') return;
+    if (!settings.fingerDraw && penRecently(PEN_IGNORE_MS)) return;
     capture(e);
+    if (!st.touches.size && !st.gesture) st.palmSeen = false; // a fresh touch sequence
     st.touches.set(e.pointerId, p);
+    if (isPalm(e)) st.palmSeen = true;
     if (settings.fingerDraw && st.touches.size === 1 && !st.gesture) {
       startAction(e, p);
       return;
@@ -547,11 +560,13 @@ function onPointerDown(e) {
 }
 
 function onPointerMove(e) {
+  if (e.pointerType === 'pen') st.lastPen = performance.now();
   if (!st.open) return;
   if (st.wheel && st.wheel.pointerId === e.pointerId) return wheelMove(e);
   const a = st.action;
   if (st.touches.has(e.pointerId) && !(a && a.pointerId === e.pointerId)) {
     st.touches.set(e.pointerId, local(e));
+    if (isPalm(e)) st.palmSeen = true;
     if (st.gesture) moveGesture();
     return;
   }
@@ -680,6 +695,7 @@ function onPointerMove(e) {
 }
 
 function onPointerUp(e) {
+  if (e.pointerType === 'pen') st.lastPen = performance.now();
   if (!st.open) return;
   if (st.wheel && st.wheel.pointerId === e.pointerId) return wheelUp(e);
   const a = st.action;
@@ -771,8 +787,7 @@ function startAction(e, p, toolOverride = null) {
     st.action = { ...base, type: 'hand', cam0: { ...st.cam }, lastX: p.x, lastY: p.y, lastT: performance.now(), vx: 0, vy: 0 };
     return;
   }
-  // Fade the favourites bar while writing so it stays out of the way.
-  stage.classList.add('drawing');
+  stage.classList.add('drawing'); // marks "pen busy" (the dock stays fully visible)
 
   if (tool === 'pen' || tool === 'hl') {
     clearSelection();
@@ -1691,7 +1706,10 @@ function gestureFrame() {
 function beginGesture() {
   stopMomentum();
   const f = gestureFrame(), now = performance.now();
-  const g = st.gesture || { t0: now, maxN: 0, moved: false, vx: 0, vy: 0 };
+  const g = st.gesture || { t0: now, maxN: 0, moved: false, vx: 0, vy: 0, lastDown: now, spread: 0 };
+  // How far apart in time the fingers landed (a real two-finger tap lands together).
+  if (f.n > g.maxN && g.maxN > 0) g.spread = Math.max(g.spread, now - g.lastDown);
+  if (f.n > g.maxN) g.lastDown = now;
   g.maxN = Math.max(g.maxN, f.n);
   g.cx0 = f.cx;
   g.cy0 = f.cy;
@@ -1729,9 +1747,18 @@ function endGesture(cancelled, lastPoint) {
   if (!g) return;
   const now = performance.now();
   if (!cancelled && !g.moved && now - g.t0 < 350) {
-    if (g.maxN === 2) undo();
-    else if (g.maxN === 3) redo();
-    else if (g.maxN === 1 && lastPoint) fingerTap(lastPoint);
+    // Ignore taps that are really a palm: right after writing, or a big contact.
+    const palmy = st.palmSeen || penRecently(PEN_QUIET_MS);
+    st.palmSeen = false;
+    if (palmy) return;
+    if (g.maxN >= 2) {
+      // Fingers must land together; a palm rolls on over time.
+      if (!settings.tapGestures || g.spread > 150) return;
+      if (g.maxN === 2) undo();
+      else if (g.maxN === 3) redo();
+      return;
+    }
+    if (g.maxN === 1 && lastPoint) fingerTap(lastPoint);
     return;
   }
   if (now - g.lastT < 60 && Math.hypot(g.vx, g.vy) > 0.2) startMomentum(g.vx, g.vy);
@@ -2240,6 +2267,10 @@ async function openMenu() {
     section('Apple Pencil'),
     toggleRow('Press and hold for tools', 'Hold the Pencil still for a moment to open the tool wheel under it.', settings.holdMenu, (v) => {
       settings.holdMenu = v;
+      saveSettings();
+    }),
+    toggleRow('Two-finger tap to undo', 'Two-finger tap = undo, three-finger tap = redo. Turn off if your palm sets it off.', settings.tapGestures, (v) => {
+      settings.tapGestures = v;
       saveSettings();
     }),
     toggleRow('Finger double-tap', 'Double-tap with a finger to switch back to your previous tool.', settings.fingerDoubleTap, (v) => {

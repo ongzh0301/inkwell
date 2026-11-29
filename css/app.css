@@ -1547,7 +1547,6 @@ dialog::backdrop { background: rgba(20, 20, 26, 0.35); }
 /* After a drag the dock glides to its side with a little overshoot, like a dock snapping into place. */
 .fav-dock.snapping { transition: opacity 0.2s ease, left 0.42s cubic-bezier(0.22, 1.25, 0.36, 1), top 0.42s cubic-bezier(0.22, 1.25, 0.36, 1); }
 .fav-dock.dragging { transition: none; transform: translate(-50%, -50%) scale(1.06); box-shadow: 0 0 0 2px var(--accent), 0 18px 40px rgba(0, 0, 0, 0.24); cursor: grabbing; }
-.stage.drawing .fav-dock { opacity: 0.18; pointer-events: none; }
 .fav-grip, .fav-collapse {
   flex: none;
   width: 34px;

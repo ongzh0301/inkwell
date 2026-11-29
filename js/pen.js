@@ -252,7 +252,7 @@ export function renderFavs() {
   const hide = document.createElement('button');
   hide.type = 'button';
   hide.className = 'fav-collapse';
-  hide.setAttribute('aria-label', 'Hide favourites bar');
+  hide.setAttribute('aria-label', 'Tuck the favourites dock away');
   hide.title = 'Hide';
   hide.innerHTML = '<svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>';
   hide.addEventListener('click', () => setCollapsed(true));
