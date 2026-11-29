@@ -1,7 +1,7 @@
 // Offline support. Online: always fetch the latest files (so updates show up
 // on the next launch). Offline or slow network: fall back to the saved copy.
 
-const CACHE = 'inkwell-v7';
+const CACHE = 'inkwell-v8';
 const ASSETS = [
   './',
   './index.html',
@@ -61,13 +61,16 @@ async function networkFirst(req) {
   });
   fromNetwork.catch(() => {});
   const timeout = new Promise((resolve) => setTimeout(resolve, NETWORK_TIMEOUT));
+  let res = null;
   try {
-    const res = await Promise.race([fromNetwork, timeout]);
-    if (res) return res;
+    res = await Promise.race([fromNetwork, timeout]);
+    // Only a good answer wins. A server hiccup (e.g. GitHub's brief "503" while it
+    // publishes an update) falls back to the saved copy instead of breaking the app.
+    if (res && res.ok) return res;
   } catch {
     /* offline */
   }
   const cached = await cache.match(req, { ignoreSearch: true });
   if (cached) return cached;
-  return fromNetwork; // nothing cached: wait for the network after all
+  return res || fromNetwork; // nothing saved yet: use whatever the network gives
 }
