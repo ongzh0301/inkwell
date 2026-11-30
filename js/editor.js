@@ -45,8 +45,9 @@ const HL_GRID = [
   '#8fd5ff', '#8ef0e0', '#8ef09f', '#c8f07a', '#e6f06a', '#d9d9de', '#b7c4d6', '#f0c8a0',
 ];
 // Size slider ranges per tool [min, max, step]. Eraser is in screen px.
-const SIZE_RANGES = { pen: [0.6, 14, 0.1], hl: [4, 44, 1], eraser: [4, 64, 1], text: [10, 60, 1] };
+const SIZE_RANGES = { pen: [0.6, 14, 0.1], pencil: [0.6, 10, 0.1], hl: [4, 44, 1], eraser: [4, 64, 1], text: [10, 60, 1] };
 const SIZE_DOTS = [6, 10, 15];
+const isInkTool = (t) => t === 'pen' || t === 'pencil' || t === 'hl';
 const HOLD_MS = 550;      // draw, then hold: snap to a shape
 const HOLD_SLOP = 7;      // the pen may drift this many px while "holding still"
 const WHEEL_MS = 420;     // press and hold without moving: tool wheel
@@ -550,7 +551,7 @@ function drawOverlay() {
     c.lineWidth = 1.5;
     c.strokeStyle = isDark() ? 'rgba(240,240,245,0.7)' : 'rgba(40,40,50,0.6)';
     c.stroke();
-  } else if (st.hover && !a && (settings.tool === 'pen' || settings.tool === 'hl')) {
+  } else if (st.hover && !a && isInkTool(settings.tool)) {
     // Pencil hover preview: a soft dot the size and colour of the stroke.
     const t = settings.tools[settings.tool];
     const r = Math.max(2, (t.size / 2) * st.cam.z);
@@ -745,7 +746,7 @@ function onPointerMove(e) {
     // preview dot showing where the pen will write and how thick.
     if (e.pointerType !== 'touch' && !st.wheel) {
       if (settings.tool === 'eraser') st.cursor = local(e);
-      else if (settings.tool === 'pen' || settings.tool === 'hl') st.hover = local(e);
+      else if (isInkTool(settings.tool)) st.hover = local(e);
       else st.hover = null;
       scheduleOverlay();
     }
@@ -927,7 +928,7 @@ function onKey(e) {
     const i = currentPageIndex();
     paste(i, PAGE_W / 2 - (clipboard.bbox[2] - clipboard.bbox[0]) / 2, st.cam.y - pageTop(i) + st.h / 2 / st.cam.z);
   } else if (!mod) {
-    const map = { v: 'hand', p: 'pen', h: 'hl', e: 'eraser', l: 'lasso', t: 'text' };
+    const map = { v: 'hand', p: 'pen', n: 'pencil', h: 'hl', e: 'eraser', l: 'lasso', t: 'text' };
     if (map[k]) setTool(map[k]);
     else if (k === 'x') swapToPrevious();
     else if ((e.key === 'Delete' || e.key === 'Backspace') && st.selection) selectionAction('delete');
@@ -968,16 +969,19 @@ function startAction(e, p, toolOverride = null) {
   }
   stage.classList.add('drawing'); // marks "pen busy" (the dock stays fully visible)
 
-  if (tool === 'pen' || tool === 'hl') {
+  if (isInkTool(tool)) {
     clearSelection();
     const t = settings.tools[tool];
-    const stroke = { id: uid(), tool, color: t.color, size: t.size, pts: [] };
-    if (tool === 'pen') {
+    // Pencil strokes are pen strokes with a graphite look, so erasing,
+    // recolouring and everything else treat them the same.
+    const stroke = { id: uid(), tool: tool === 'hl' ? 'hl' : 'pen', color: t.color, size: t.size, pts: [] };
+    if (stroke.tool === 'pen') {
       if (!settings.pressure || e.pointerType !== 'pen') stroke.np = 1;
-      if (t.style && t.style !== 'pen') stroke.style = t.style;
+      if (tool === 'pencil') stroke.style = 'pencil';
+      else if (t.style && t.style !== 'pen' && t.style !== 'pencil') stroke.style = t.style;
       if (t.smooth != null && t.smooth !== DEFAULT_SMOOTH) stroke.sm = t.smooth;
       if (t.alpha != null && t.alpha < 1) stroke.alpha = t.alpha;
-      if (stroke.style === 'pencil') stroke.alpha = Math.round((t.alpha ?? 1) * 85) / 100; // graphite is never fully black
+      if (tool === 'pencil') stroke.alpha = Math.round((t.alpha ?? 1) * 85) / 100; // graphite is never fully black
     }
     if (st.rec) {
       stroke.rec = st.rec.id;
@@ -2231,8 +2235,9 @@ function drawPreview(cv, t) {
     const u = i / 80;
     pts.push(16 + u * (W - 32), H / 2 + Math.sin(u * Math.PI * 2) * 14, Math.sin(u * Math.PI) * 0.85 + 0.1);
   }
-  const s = { tool: t, color: tool.color, size: Math.min(tool.size, 26), pts };
-  if (t === 'pen') Object.assign(s, { style: tool.style, sm: tool.smooth, alpha: (tool.alpha ?? 1) * (tool.style === 'pencil' ? 0.85 : 1) });
+  const s = { tool: t === 'hl' ? 'hl' : 'pen', color: tool.color, size: Math.min(tool.size, 26), pts };
+  if (t === 'pen') Object.assign(s, { style: tool.style, sm: tool.smooth, alpha: tool.alpha });
+  if (t === 'pencil') Object.assign(s, { style: 'pencil', sm: tool.smooth, alpha: (tool.alpha ?? 1) * 0.85 });
   ctx.globalAlpha = (t === 'hl' ? 0.38 : 1) * (s.alpha ?? 1);
   ctx.fillStyle = inkFill(ctx, s, inkColor(s.color));
   ctx.fill(getGeom(s).path);
@@ -2243,7 +2248,7 @@ function sizePanel(anchor, t, idx) {
   const box = el('div', 'pop');
   const [min, max, step] = SIZE_RANGES[t];
   let preview = null;
-  if (t === 'pen' || t === 'hl') {
+  if (isInkTool(t)) {
     preview = el('canvas', 'pop-preview');
     box.append(preview);
     drawPreview(preview, t);
@@ -2260,7 +2265,7 @@ function sizePanel(anchor, t, idx) {
     const row = el('div', 'pop-row');
     row.append(el('div', 'pop-row-head', 'Pen type'));
     const seg = el('div', 'segmented full');
-    for (const [v, label] of [['fine', 'Fineliner'], ['pen', 'Pen'], ['brush', 'Brush'], ['pencil', 'Pencil']]) {
+    for (const [v, label] of [['fine', 'Fineliner'], ['pen', 'Pen'], ['brush', 'Brush']]) {
       const b = el('button', tool.style === v ? 'on' : '', label);
       b.type = 'button';
       b.addEventListener('click', () => {
@@ -2273,6 +2278,8 @@ function sizePanel(anchor, t, idx) {
     }
     row.append(seg);
     box.append(row);
+  }
+  if (t === 'pen' || t === 'pencil') {
     // Smoothing: 0% = raw pen, 100% = very smooth (slightly more lag).
     const toPct = (sm) => Math.round(((sm - 0.1) / 0.65) * 100);
     box.append(sliderRow('Smoothing', 0, 100, 1, toPct(tool.smooth ?? DEFAULT_SMOOTH), (v) => `${Math.round(v)}%`, (v) => {
@@ -2347,7 +2354,7 @@ function colorPanel(anchor, t, onPick) {
   custom.append(dot, el('span', '', 'Custom colour…'), input);
   box.append(custom);
 
-  if (t === 'pen' && !onPick) {
+  if ((t === 'pen' || t === 'pencil') && !onPick) {
     box.append(sliderRow('Opacity', 10, 100, 1, Math.round((tool.alpha ?? 1) * 100), (v) => `${Math.round(v)}%`, (v) => {
       tool.alpha = Math.round(v) / 100;
       saveSettings();
@@ -2363,8 +2370,8 @@ function renderToolbar() {
   stage.dataset.tool = t;
   const box = $('tool-opts');
   box.replaceChildren();
-  if (t === 'pen' || t === 'hl') {
-    box.append(colorButtons(t, t === 'pen' ? PEN_COLORS : HL_COLORS, true), sep(), sizeButtons(t));
+  if (isInkTool(t)) {
+    box.append(colorButtons(t, t === 'hl' ? HL_COLORS : PEN_COLORS, true), sep(), sizeButtons(t));
   } else if (t === 'eraser') {
     const seg = el('div', 'segmented');
     for (const [mode, label] of [['stroke', 'Whole stroke'], ['precise', 'Precise']]) {

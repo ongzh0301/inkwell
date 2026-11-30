@@ -1,6 +1,6 @@
 const KEY = 'inkwell.settings.v1';
 
-const TOOLS = ['hand', 'pen', 'hl', 'eraser', 'lasso', 'text', 'tape'];
+const TOOLS = ['hand', 'pen', 'pencil', 'hl', 'eraser', 'lasso', 'text', 'tape'];
 
 const defaults = () => ({
   fingerDraw: false,
@@ -30,12 +30,13 @@ const defaults = () => ({
   ],
   tools: {
     pen: { color: '#1d1d22', size: 2.4, sizes: [1.4, 2.4, 4], style: 'pen', alpha: 1, smooth: 0.4 },
+    pencil: { color: '#3c3c43', size: 2, sizes: [1.2, 2, 3.4], alpha: 1, smooth: 0.4 },
     hl: { color: '#ffe14a', size: 16, sizes: [10, 16, 24] },
     eraser: { size: 16, sizes: [8, 16, 32] },
     text: { color: '#1d1d22', size: 18, sizes: [14, 18, 26] },
     tape: { color: '#f2b33d' },
   },
-  custom: { pen: '#e07b00', hl: '#c9a6ff', text: '#e07b00' },
+  custom: { pen: '#e07b00', pencil: '#7a5230', hl: '#c9a6ff', text: '#e07b00' },
 });
 
 function load() {
@@ -55,7 +56,7 @@ function load() {
     if (TOOLS.includes(s.prevTool)) d.prevTool = s.prevTool;
     if (Array.isArray(s.favorites)) {
       d.favorites = s.favorites
-        .filter((f) => f && (f.tool === 'pen' || f.tool === 'hl') && typeof f.color === 'string' && Number.isFinite(f.size))
+        .filter((f) => f && ['pen', 'pencil', 'hl'].includes(f.tool) && typeof f.color === 'string' && Number.isFinite(f.size))
         .slice(0, 8);
     }
     if (['light', 'dark', 'auto'].includes(s.theme)) d.theme = s.theme;
@@ -69,6 +70,7 @@ function load() {
       }
     }
     Object.assign(d.custom, s.custom);
+    if (d.tools.pen.style === 'pencil') d.tools.pen.style = 'pen'; // Pencil is its own tool now
   } catch {
     /* keep defaults */
   }

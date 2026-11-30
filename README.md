@@ -30,7 +30,8 @@ Your notes are saved **only on your iPad** (inside the app). They are never uplo
   to resize, drag the round handle above it to **rotate** (snaps to 0°/45°/90°), tap a colour to recolour,
   or ⋯ for cut/copy/duplicate/flashcard; tap tape to reveal/hide;
   tap writing while a recording plays to jump the audio there
-- Pen types: **Fineliner** (even), **Pen** (pressure), **Brush** (strong pressure, thin tips), **Pencil** (soft graphite grain)
+- Pen types: **Fineliner** (even), **Pen** (pressure), **Brush** (strong pressure, thin tips)
+- **Pencil** tool (next to the pen): soft graphite grain, its own colours, sizes, opacity and smoothing
 - Tap the selected size again for a panel with a size slider, pen type and **smoothing** (stabiliser)
 - Tap the rainbow colour for a 32-colour picker, any custom colour, and pen **opacity**
 - Pen with Apple Pencil pressure, highlighter (sits under the ink), typed text, pictures from Photos/Files/camera

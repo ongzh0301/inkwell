@@ -10,8 +10,8 @@ import { openPopover, closePopover } from './popover.js';
 import { st, api } from './core.js';
 import { $ } from './util.js';
 
-const TOOL_NAMES = { hand: 'Hand', pen: 'Pen', hl: 'Highlighter', eraser: 'Eraser', lasso: 'Lasso', text: 'Text', tape: 'Tape' };
-const WHEEL_TOOLS = ['pen', 'hl', 'eraser', 'lasso', 'text', 'tape', 'hand'];
+const TOOL_NAMES = { hand: 'Hand', pen: 'Pen', pencil: 'Pencil', hl: 'Highlighter', eraser: 'Eraser', lasso: 'Lasso', text: 'Text', tape: 'Tape' };
+const WHEEL_TOOLS = ['pen', 'pencil', 'hl', 'eraser', 'lasso', 'text', 'tape', 'hand'];
 const MAX_FAVS = 8;
 
 let dock, wheel;
@@ -50,6 +50,7 @@ function sameFav(f) {
   const t = settings.tools[f.tool];
   if (t.color !== f.color || Math.abs(t.size - f.size) > 0.05) return false;
   if (f.tool === 'pen') return (t.style || 'pen') === (f.style || 'pen') && (t.alpha ?? 1) === (f.alpha ?? 1);
+  if (f.tool === 'pencil') return (t.alpha ?? 1) === (f.alpha ?? 1);
   return true;
 }
 
@@ -61,23 +62,25 @@ function applyFavourite(f) {
     t.style = f.style || 'pen';
     t.alpha = f.alpha ?? 1;
   }
+  if (f.tool === 'pencil') t.alpha = f.alpha ?? 1;
   saveSettings();
   api.setTool(f.tool);
 }
 
 function currentAsFav() {
   const tool = settings.tool;
-  if (tool !== 'pen' && tool !== 'hl') return null;
+  if (tool !== 'pen' && tool !== 'pencil' && tool !== 'hl') return null;
   const t = settings.tools[tool];
   const f = { tool, color: t.color, size: t.size };
   if (tool === 'pen') Object.assign(f, { style: t.style || 'pen', alpha: t.alpha ?? 1 });
+  if (tool === 'pencil') f.alpha = t.alpha ?? 1;
   return f;
 }
 
 function favButton(f, small = false) {
   const b = document.createElement('button');
   b.type = 'button';
-  b.className = 'fav' + (f.tool === 'hl' ? ' hl' : '') + (small ? ' small' : '') + (sameFav(f) ? ' on' : '');
+  b.className = 'fav' + (f.tool === 'hl' ? ' hl' : f.tool === 'pencil' ? ' pencil' : '') + (small ? ' small' : '') + (sameFav(f) ? ' on' : '');
   b.style.setProperty('--c', inkColor(f.color));
   const dot = Math.round(Math.min(18, f.tool === 'hl' ? 14 : 5 + f.size * 2.2));
   b.style.setProperty('--d', `${dot}px`);
