@@ -1,7 +1,7 @@
 // Offline support. Online: always fetch the latest files (so updates show up
 // on the next launch). Offline or slow network: fall back to the saved copy.
 
-const CACHE = 'inkwell-v17';
+const CACHE = 'inkwell-v18';
 const ASSETS = [
   './',
   './index.html',
@@ -13,6 +13,7 @@ const ASSETS = [
   './js/diag.js',
   './js/dialog.js',
   './js/editor.js',
+  './js/fullscreen.js',
   './js/export.js',
   './js/ink.js',
   './js/items.js',

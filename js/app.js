@@ -3,8 +3,10 @@ import { initEditor, openNotebook } from './editor.js';
 import { $ } from './util.js';
 import { gcBlobs } from './db.js';
 import { applyTheme } from './theme.js';
+import { initFullScreen } from './fullscreen.js';
 
 applyTheme();
+initFullScreen();
 
 const lib = $('library');
 const ed = $('editor');

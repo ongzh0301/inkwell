@@ -17,6 +17,7 @@ const defaults = () => ({
   scribbleErase: true,   // scratch over writing to delete it
   fingerDoubleTap: true, // double-tap with a finger = previous tool
   tapGestures: true,     // two-finger tap = undo, three-finger tap = redo
+  fullScreen: false,     // hide the iPad's clock/battery strip (goes full screen on the first tap)
   pressureCurve: 'normal',
   favPos: 'left',       // side the dock snapped to last
   favHidden: false,
@@ -49,7 +50,7 @@ function load() {
       s.favHidden = true;
     }
     if (!['left', 'right'].includes(s.favPos)) delete s.favPos;
-    for (const k of ['fingerDraw', 'pressure', 'shapeSnap', 'holdMenu', 'scribbleErase', 'fingerDoubleTap', 'favCollapsed', 'favHidden', 'tapGestures']) {
+    for (const k of ['fingerDraw', 'pressure', 'shapeSnap', 'holdMenu', 'scribbleErase', 'fingerDoubleTap', 'favCollapsed', 'favHidden', 'tapGestures', 'fullScreen']) {
       if (typeof s[k] === 'boolean') d[k] = s[k];
     }
     for (const k of ['eraserMode', 'paper', 'paperColor', 'sort', 'pressureCurve', 'favPos']) if (typeof s[k] === 'string') d[k] = s[k];

@@ -26,6 +26,7 @@ import {
   undo, redo, newPage, syncPageIds,
 } from './core.js';
 import { initPagesPanel, togglePagesPanel } from './pages-panel.js';
+import { canFullScreen, setFullScreen } from './fullscreen.js';
 import { initDiagnostics, logEvent, readLog, readCloses, clearLog, noteFrame } from './diag.js';
 import { initRecorder, stopRecording, unloadPlayer } from './recorder.js';
 import { initStudy } from './study.js';
@@ -2623,6 +2624,7 @@ async function openMenu() {
   body.append(
     section('Appearance'),
     appearancePicker(),
+    ...(canFullScreen() ? [toggleRow('Full screen', 'Hides the clock and battery bar at the top. Starts on your first tap after opening the app.', settings.fullScreen, setFullScreen)] : []),
     section('Paper'),
     paperPicker(st.nb.paper, st.nb.paperColor, (v) => {
       Object.assign(st.nb, v);
