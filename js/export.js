@@ -66,6 +66,9 @@ function cleanStrokes(list) {
     if (pts.some((v) => !Number.isFinite(v))) continue;
     const stroke = { id: uid(), tool: s.tool === 'hl' ? 'hl' : 'pen', color: color(s.color, '#1d1d22'), size: num(s.size, 2.4) || 2.4, pts };
     if (s.np) stroke.np = 1;
+    if (['fine', 'brush', 'pencil'].includes(s.style)) stroke.style = s.style;
+    if (Number.isFinite(s.alpha) && s.alpha > 0 && s.alpha < 1) stroke.alpha = s.alpha;
+    if (Number.isFinite(s.sm) && s.sm >= 0 && s.sm < 1) stroke.sm = s.sm;
     if (s.rec) {
       stroke.rec = String(s.rec);
       stroke.t = num(s.t);

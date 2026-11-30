@@ -115,8 +115,29 @@ export async function deleteNotebook(id) {
 
 // ---- pages
 
+// Stroke points are stored packed (Float32Array): saving a full page then copies
+// one block of memory per stroke instead of thousands of separate numbers, so a
+// save never makes writing stutter. In the app they're plain arrays again.
+const packed = new WeakMap(); // stroke -> stored copy (strokes never change once drawn)
+
+function packStroke(s) {
+  let c = packed.get(s);
+  if (!c) {
+    c = { ...s, pts: Float32Array.from(s.pts) };
+    packed.set(s, c);
+  }
+  return c;
+}
+
+function unpackStroke(s) {
+  if (!ArrayBuffer.isView(s.pts)) return s;
+  const a = new Array(s.pts.length);
+  for (let i = 0; i < a.length; i++) a[i] = Math.round(s.pts[i] * 1000) / 1000;
+  return { ...s, pts: a };
+}
+
 function normPage(p) {
-  if (!Array.isArray(p.strokes)) p.strokes = [];
+  p.strokes = Array.isArray(p.strokes) ? p.strokes.map(unpackStroke) : [];
   if (!Array.isArray(p.items)) p.items = [];
   p.bm = !!p.bm;
   return p;
@@ -128,7 +149,7 @@ export async function getPage(id) {
 }
 
 export function putPage(p) {
-  return put('pages', { id: p.id, notebookId: p.notebookId, strokes: p.strokes, items: p.items || [], bm: !!p.bm });
+  return put('pages', { id: p.id, notebookId: p.notebookId, strokes: p.strokes.map(packStroke), items: p.items || [], bm: !!p.bm });
 }
 
 export const deletePage = (id) => del('pages', id);

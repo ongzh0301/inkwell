@@ -26,7 +26,7 @@ import {
   undo, redo, newPage, syncPageIds,
 } from './core.js';
 import { initPagesPanel, togglePagesPanel } from './pages-panel.js';
-import { initDiagnostics, logEvent, readLog, clearLog } from './diag.js';
+import { initDiagnostics, logEvent, readLog, readCloses, clearLog, noteFrame } from './diag.js';
 import { initRecorder, stopRecording, unloadPlayer } from './recorder.js';
 import { initStudy } from './study.js';
 import { initPen, renderFavs, placeDock, swapToPrevious, openWheel, closeWheel, isWheelOpen, wheelMove, wheelUp, isScribble } from './pen.js';
@@ -272,6 +272,7 @@ function requestRender() {
 
 function render() {
   st.renderQueued = false;
+  noteFrame();
   if (!st.open) return;
   const c = ctxMain, z = st.cam.z;
   c.setTransform(1, 0, 0, 1, 0, 0);
@@ -408,6 +409,7 @@ function selRect(sel) {
 
 function drawOverlay() {
   st.ovQueued = false;
+  noteFrame();
   if (!st.open) return;
   const c = ctxOv, z = st.cam.z, a = st.action;
   c.setTransform(1, 0, 0, 1, 0, 0);
@@ -2589,7 +2591,16 @@ async function openProblemLog() {
     if (x.ctx) row.append(el('div', 'log-ctx', x.ctx));
     box.append(row);
   }
-  const text = () => list.map((x) => `${new Date(x.t).toISOString()} ${x.kind}: ${x.msg} | ${x.ctx}`).join('\n');
+  const closes = readCloses();
+  if (closes.length) {
+    box.append(el('div', 'menu-label', 'Recent app closes (what happened just before)'));
+    for (const x of closes.slice(0, 3)) {
+      const row = el('div', 'log-row');
+      row.append(el('div', 'log-head', new Date(x.t).toLocaleString()), el('div', 'log-ctx', x.msg), el('div', 'log-ctx', x.ctx));
+      box.append(row);
+    }
+  }
+  const text = () => [...list, ...closes.map((x) => ({ ...x, kind: 'close' }))].map((x) => `${new Date(x.t).toISOString()} ${x.kind}: ${x.msg} | ${x.ctx}`).join('\n');
   const r = await openDialog({
     title: 'Problem log', body: box, wide: true,
     actions: [{ label: 'Clear', value: 'clear' }, { label: 'Copy', value: 'copy' }, { label: 'Done', value: null, kind: 'primary' }],
