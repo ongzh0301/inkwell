@@ -177,8 +177,23 @@ export function snapShape(flat) {
   }
 
   // Open zig-zag / angle: straighten each segment.
-  const V = rdp(P, Math.max(4, 0.06 * diag));
+  let V = rdp(P, Math.max(4, 0.06 * diag));
+  // Little hooks where the pen landed or stopped are not real corners.
+  const minSeg = Math.max(10, 0.15 * L);
+  while (V.length > 2 && dist(V[0], V[1]) < minSeg) V.shift();
+  while (V.length > 2 && dist(V[V.length - 1], V[V.length - 2]) < minSeg) V.pop();
+  // Nor are gentle bends (a slightly curved line).
+  V = V.filter((v, i) => {
+    if (i === 0 || i === V.length - 1) return true;
+    const a = V[i - 1], b = V[i + 1];
+    let t = Math.abs(Math.atan2(b.y - v.y, b.x - v.x) - Math.atan2(v.y - a.y, v.x - a.x));
+    t = Math.min(t, Math.PI * 2 - t);
+    return t > 25 * DEG;
+  });
+  if (V.length === 2) return { kind: 'line', a: { ...V[0] }, b: snapAngle(V[0], V[1]) };
   if (V.length >= 3 && V.length <= 6) return { kind: 'poly', closed: false, V: V.map((v) => ({ ...v })) };
+  // Anything else that mostly goes one way: you held the pen to get a line.
+  if (dist(first, last) >= 0.6 * L) return { kind: 'line', a: { ...first }, b: snapAngle(first, last) };
   return null;
 }
 

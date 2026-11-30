@@ -1,5 +1,5 @@
 import { PAGE_W, PAGE_H, drawPaper } from './paper.js';
-import { getGeom, HL_ALPHA } from './ink.js';
+import { getGeom, inkFill, HL_ALPHA } from './ink.js';
 import { drawItem, itemBBox, loadImages } from './items.js';
 import { isDark, inkColor } from './theme.js';
 
@@ -58,24 +58,52 @@ export function drawObjects(ctx, strokes, items, z, view, opts = {}) {
   for (const it of items) if (it.type === 'image' && !it.trace) withObj(ctx, it, itemBBox(it), view, opts, () => drawItem(ctx, it, z, dark));
 
   const fade = opts.fade;
-  for (let pass = 0; pass < 2; pass++) {
-    const hl = pass === 0;
-    // Highlighter multiplies on light paper; on dark paper it is simply see-through.
-    if (hl && !dark) ctx.globalCompositeOperation = 'multiply';
-    for (const s of strokes) {
-      if ((s.tool === 'hl') !== hl) continue;
-      const g = getGeom(s);
+  const alphaOf = (s, base) => base * (s.alpha ?? 1) * (fade && s.rec === fade.rec && s.t > fade.t ? 0.16 : 1);
+
+  // Highlighter multiplies on light paper; on dark paper it is simply see-through.
+  // Same-colour highlighter is filled as one shape, so where pieces overlap
+  // (after the precise eraser splits a stroke, or a stroke crosses itself) it
+  // doesn't turn darker.
+  if (!dark) ctx.globalCompositeOperation = 'multiply';
+  const groups = new Map();
+  for (const s of strokes) {
+    if (s.tool !== 'hl') continue;
+    const g = getGeom(s);
+    const own = opts.sel && opts.sel.ids.has(s.id);
+    if (own || opts.hideId === s.id) {
+      // Selected (maybe being moved): drawn on its own.
       withObj(ctx, s, g.bbox, view, opts, () => {
-        let a = (hl ? HL_ALPHA : 1) * (s.alpha ?? 1);
-        if (fade && s.rec === fade.rec && s.t > fade.t) a *= 0.16;
-        ctx.globalAlpha = a;
+        ctx.globalAlpha = alphaOf(s, HL_ALPHA);
         ctx.fillStyle = inkColor(s.color, dark);
         ctx.fill(g.path);
       });
+      continue;
     }
-    ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = 'source-over';
+    const b = g.bbox;
+    if (view && (b[2] < view[0] || b[0] > view[2] || b[3] < view[1] || b[1] > view[3])) continue;
+    const color = inkColor(s.color, dark), a = alphaOf(s, HL_ALPHA), key = color + '|' + a;
+    let grp = groups.get(key);
+    if (!grp) groups.set(key, (grp = { color, a, path: new Path2D() }));
+    grp.path.addPath(g.path);
   }
+  for (const grp of groups.values()) {
+    ctx.globalAlpha = grp.a;
+    ctx.fillStyle = grp.color;
+    ctx.fill(grp.path);
+  }
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
+
+  for (const s of strokes) {
+    if (s.tool === 'hl') continue;
+    const g = getGeom(s);
+    withObj(ctx, s, g.bbox, view, opts, () => {
+      ctx.globalAlpha = alphaOf(s, 1);
+      ctx.fillStyle = inkFill(ctx, s, inkColor(s.color, dark));
+      ctx.fill(g.path);
+    });
+  }
+  ctx.globalAlpha = 1;
 
   for (const it of items) if (it.type === 'text') withObj(ctx, it, itemBBox(it), view, opts, () => drawItem(ctx, it, z, dark));
   if (!opts.noTape) {
@@ -89,7 +117,7 @@ export function drawInkStroke(ctx, s) {
   ctx.beginPath();
   ctx.rect(0, 0, PAGE_W, PAGE_H);
   ctx.clip();
-  ctx.fillStyle = inkColor(s.color);
+  ctx.fillStyle = inkFill(ctx, s, inkColor(s.color));
   ctx.globalAlpha = s.alpha ?? 1;
   ctx.fill(getGeom(s).path);
   ctx.restore();

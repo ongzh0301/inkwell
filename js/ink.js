@@ -18,15 +18,65 @@ const RAW_MIN_GAP = 0.08;      // raw samples closer than this are not stored
 
 export const DEFAULT_SMOOTH = STREAMLINE;
 
+// ---- Pencil grain
+// A pencil stroke is filled with a speckled pattern: each grain is either fully
+// coloured or empty, so drawing a stroke piece by piece (live) looks the same as
+// filling it at once. Grains are one screen pixel, whatever the zoom.
+
+let grainMask = null;
+const grainTiles = new Map();
+const pencilPatterns = new WeakMap(); // canvas context -> Map(colour -> pattern)
+
+function grainTile(color) {
+  let cv = grainTiles.get(color);
+  if (cv) return cv;
+  if (!grainMask) {
+    let seed = 1234567;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    grainMask = [];
+    for (let i = 0; i < 64 * 64; i++) grainMask.push(rnd() < 0.72);
+  }
+  cv = document.createElement('canvas');
+  cv.width = cv.height = 64;
+  const g = cv.getContext('2d');
+  g.fillStyle = color;
+  for (let i = 0; i < grainMask.length; i++) if (grainMask[i]) g.fillRect(i % 64, Math.floor(i / 64), 1, 1);
+  if (grainTiles.size > 24) grainTiles.clear();
+  grainTiles.set(color, cv);
+  return cv;
+}
+
+/** The fill for a stroke: its colour, or the grainy pencil pattern in that colour. */
+export function inkFill(ctx, s, color) {
+  if (s.style !== 'pencil' || s.tool !== 'pen') return color;
+  let m = pencilPatterns.get(ctx);
+  if (!m) pencilPatterns.set(ctx, (m = new Map()));
+  let p = m.get(color);
+  if (!p) {
+    p = ctx.createPattern(grainTile(color), 'repeat');
+    if (!p) return color;
+    m.set(color, p);
+  }
+  const t = ctx.getTransform(), k = Math.hypot(t.a, t.b) || 1;
+  try {
+    p.setTransform(new DOMMatrix([1 / k, 0, 0, 1 / k, 0, 0])); // grain in device pixels, anchored to the page
+  } catch {
+    /* older Safari: grain scales with zoom */
+  }
+  return p;
+}
+
 /**
  * Returns a function mapping pressure (0..1) to radius for this stroke.
- * Pen styles: 'fine' (even width), 'pen' (gentle pressure), 'brush' (strong pressure, thin tips).
+ * Pen styles: 'fine' (even width), 'pen' (gentle pressure), 'brush' (strong pressure, thin tips),
+ * 'pencil' (light pressure response, drawn with a grain texture: see inkFill).
  */
 function radiusFn(stroke) {
   const base = stroke.size / 2;
   if (stroke.tool === 'hl' || stroke.np || stroke.style === 'fine') return () => base;
   const c = (p) => (p < 0 ? 0 : p > 1 ? 1 : p);
   if (stroke.style === 'brush') return (p) => base * (0.12 + 1.6 * Math.pow(c(p), 1.15));
+  if (stroke.style === 'pencil') return (p) => base * (0.45 + 0.75 * c(p));
   // sqrt boosts light pressure so normal handwriting is not too thin.
   return (p) => base * (0.4 + 0.85 * Math.sqrt(c(p)));
 }

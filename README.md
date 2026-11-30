@@ -30,11 +30,11 @@ Your notes are saved **only on your iPad** (inside the app). They are never uplo
   to resize, drag the round handle above it to **rotate** (snaps to 0°/45°/90°), tap a colour to recolour,
   or ⋯ for cut/copy/duplicate/flashcard; tap tape to reveal/hide;
   tap writing while a recording plays to jump the audio there
-- Pen types: **Fineliner** (even), **Pen** (pressure), **Brush** (strong pressure, thin tips)
+- Pen types: **Fineliner** (even), **Pen** (pressure), **Brush** (strong pressure, thin tips), **Pencil** (soft graphite grain)
 - Tap the selected size again for a panel with a size slider, pen type and **smoothing** (stabiliser)
 - Tap the rainbow colour for a 32-colour picker, any custom colour, and pen **opacity**
 - Pen with Apple Pencil pressure, highlighter (sits under the ink), typed text, pictures from Photos/Files/camera
-- Trace a photo: put a picture under the page (faded, like a photo under paper) and draw over it; adjust its strength, hide, move or remove it from the picture button. It stays out of the way of the lasso and is left out of PDFs
+- Trace a photo: put a picture under the page (faded, like a photo under paper), drag, resize or rotate it, tap **Done**, then draw over it. The picture button changes its strength, hides it, moves it or removes it. It stays out of the way of the lasso and is left out of PDFs
 - Eraser: *Whole stroke* or *Precise* (erases just the part you touch)
 - **Draw and hold** to snap a rough line, circle, oval, rectangle, triangle or zig-zag into a clean shape;
   keep the pen down and move it to resize or re-angle the shape, lift to place it

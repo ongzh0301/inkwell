@@ -233,7 +233,7 @@ svg { flex: none; }
   font-weight: 700;
   letter-spacing: -0.01em;
 }
-.brand img { width: 30px; height: 30px; border-radius: 8px; box-shadow: 0 0 0 1px var(--line-strong), 0 1px 3px rgba(0, 0, 0, 0.12); }
+.brand img { width: 30px; height: 30px; border-radius: 8px; }
 
 .search {
   display: flex;
@@ -712,6 +712,7 @@ svg { flex: none; }
 .pop-menu button.accent { color: #8fb4ff; }
 .pop-menu .dot { width: 12px; height: 12px; border-radius: 50%; box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.75); }
 .pm-sep { width: 1px; height: 20px; margin: 0 2px; background: rgba(255, 255, 255, 0.18); }
+.pm-label { padding: 0 8px 0 10px; color: rgba(255, 255, 255, 0.72); font-size: 13px; white-space: nowrap; }
 
 .banner {
   position: absolute;

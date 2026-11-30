@@ -9,7 +9,7 @@
 // never darkens where it overlaps itself.
 
 import { PAGE_W, PAGE_H, paperPicker } from './paper.js';
-import { LiveStroke, getGeom, invalidateGeom, DEFAULT_SMOOTH } from './ink.js';
+import { LiveStroke, getGeom, invalidateGeom, inkFill, DEFAULT_SMOOTH } from './ink.js';
 import { openPopover, closePopover, isOpenFor, closedByThis } from './popover.js';
 import { drawPage, drawInkStroke, drawObjects } from './render.js';
 import { itemBBox, itemRect, itemCenter, itemAt, FONT, LINE_HEIGHT, TAPE_COLORS, TRACE_FADE, prepareImage, onImageReady } from './items.js';
@@ -48,6 +48,7 @@ const HL_GRID = [
 const SIZE_RANGES = { pen: [0.6, 14, 0.1], hl: [4, 44, 1], eraser: [4, 64, 1], text: [10, 60, 1] };
 const SIZE_DOTS = [6, 10, 15];
 const HOLD_MS = 550;      // draw, then hold: snap to a shape
+const HOLD_SLOP = 7;      // the pen may drift this many px while "holding still"
 const WHEEL_MS = 420;     // press and hold without moving: tool wheel
 
 let stage, cvMain, cvInk, cvOv, liveLayer, ctxMain, ctxInk, ctxOv;
@@ -410,7 +411,7 @@ function drawOverlay() {
     c.beginPath();
     c.rect(0, 0, PAGE_W, PAGE_H);
     c.clip();
-    c.fillStyle = inkColor(a.stroke.color);
+    c.fillStyle = inkFill(c, a.stroke, inkColor(a.stroke.color));
     const bb = a.live.drawTail(c, a.pred);
     c.restore();
     if (bb) {
@@ -801,7 +802,7 @@ function onPointerMove(e) {
       }
     }
     // Draw-and-hold: if the pen rests, snap the stroke to a clean shape.
-    if (settings.shapeSnap && Math.hypot(lp.x - a.holdX, lp.y - a.holdY) > 4) {
+    if (settings.shapeSnap && Math.hypot(lp.x - a.holdX, lp.y - a.holdY) > HOLD_SLOP) {
       a.holdX = lp.x;
       a.holdY = lp.y;
       clearTimeout(a.holdTimer);
@@ -952,6 +953,13 @@ function startAction(e, p, toolOverride = null) {
     if (tool === 'text') return; // a tap outside just finishes typing
   }
 
+  // Placing a tracing photo: drag it, resize or rotate it; a tap elsewhere finishes.
+  if (st.selection && st.selection.mode === 'trace') {
+    if (grabSelection(base, w)) return;
+    clearSelection();
+    return;
+  }
+
   if (tool === 'hand') {
     // Something picked with the hand? Drag it to move, drag its corner to resize.
     if (grabSelection(base, w)) return;
@@ -969,6 +977,7 @@ function startAction(e, p, toolOverride = null) {
       if (t.style && t.style !== 'pen') stroke.style = t.style;
       if (t.smooth != null && t.smooth !== DEFAULT_SMOOTH) stroke.sm = t.smooth;
       if (t.alpha != null && t.alpha < 1) stroke.alpha = t.alpha;
+      if (stroke.style === 'pencil') stroke.alpha = Math.round((t.alpha ?? 1) * 85) / 100; // graphite is never fully black
     }
     if (st.rec) {
       stroke.rec = st.rec.id;
@@ -986,7 +995,7 @@ function startAction(e, p, toolOverride = null) {
     ctxInk.beginPath();
     ctxInk.rect(0, 0, PAGE_W, PAGE_H);
     ctxInk.clip();
-    ctxInk.fillStyle = inkColor(stroke.color);
+    ctxInk.fillStyle = inkFill(ctxInk, stroke, inkColor(stroke.color));
     drawOverlay(); // show the first dot immediately
   } else if (tool === 'eraser') {
     // Erasing starts once the pen moves (or on a tap), so press-and-hold can open the wheel.
@@ -1180,7 +1189,7 @@ function snapNow(a) {
 function drawSnapped(a) {
   clearInkLayer();
   setPageTransform(ctxInk, a.page);
-  ctxInk.fillStyle = inkColor(a.stroke.color);
+  ctxInk.fillStyle = inkFill(ctxInk, a.stroke, inkColor(a.stroke.color));
   ctxInk.fill(getGeom(a.stroke).path);
 }
 
@@ -1340,6 +1349,7 @@ function select(page, ids, mode = 'lasso') {
   if (!ids.size) return clearSelection();
   const bbox = bboxOf(page, ids);
   st.selection = { pageId: page.id, ids, bbox, tf: freshTf(bbox), mode, view: mode === 'hand' ? 'colors' : 'actions' };
+  if (mode === 'trace') pasteMenu.hidden = true;
   buildSelMenu();
   positionSelMenu();
   scheduleOverlay();
@@ -1580,6 +1590,7 @@ async function selectionAction(act) {
     clipboard = { strokes: o.strokes, items: o.items, bbox: [...o.bbox] };
     toast(act === 'copy' ? 'Copied' : 'Cut');
   }
+  if (act === 'done') return clearSelection();
   if (act === 'delete' || act === 'cut') {
     const tx = beginTx();
     touch(tx, page);
@@ -1652,6 +1663,11 @@ function buildSelMenu() {
   const sel = st.selection;
   selMenu.replaceChildren();
   if (!sel) return;
+  if (sel.mode === 'trace') {
+    // Placing the tracing photo.
+    selMenu.append(el('span', 'pm-label', 'Drag, resize or rotate the photo'), el('span', 'pm-sep'), pmButton('Remove', 'delete', 'danger'), pmButton('Done', 'done', 'accent'));
+    return;
+  }
   const o = getSelectionObjects();
   const pal = paletteFor(o);
   if (sel.view === 'colors') {
@@ -1892,9 +1908,8 @@ function openImagePanel() {
     adjust.addEventListener('click', () => {
       if (cur().traceHidden) update({ traceHidden: false });
       closePopover(); // saves the changes
-      setTool('lasso');
-      select(page, new Set([trace.id]));
-      toast('Drag to move · corner to resize · tap the page when done');
+      select(page, new Set([trace.id]), 'trace');
+      render();
     });
     const remove = el('button', 'btn small danger', 'Remove');
     remove.type = 'button';
@@ -1941,22 +1956,26 @@ async function onImagePicked(e) {
 
 /** Puts a photo under the page (fitted to it), replacing this page's old one. */
 function addTracePhoto(pi, blobId, w, h) {
-  const page = st.pages[pi];
-  const margin = 16;
-  const k = Math.min((PAGE_W - margin * 2) / w, (PAGE_H - margin * 2) / h);
+  const page = st.pages[pi], top = pageTop(pi);
+  // Start in the middle of what you're looking at, small enough that every
+  // handle is on screen; then drag, resize or rotate it into place.
+  const vx0 = Math.max(0, st.cam.x), vx1 = Math.min(PAGE_W, st.cam.x + st.w / st.cam.z);
+  const vy0 = Math.max(0, st.cam.y - top), vy1 = Math.min(PAGE_H, st.cam.y + st.h / st.cam.z - top);
+  const bw = Math.max(120, vx1 - vx0), bh = Math.max(120, vy1 - vy0);
+  const k = Math.min((bw * 0.75) / w, (bh * 0.7) / h);
   const iw = w * k, ih = h * k;
+  const cx = clamp((vx0 + vx1) / 2, iw / 2, PAGE_W - iw / 2), cy = clamp((vy0 + vy1) / 2, ih / 2, PAGE_H - ih / 2);
   const item = {
     id: uid(), type: 'image', trace: true, fade: TRACE_FADE, blob: blobId, w: iw, h: ih,
-    x: (PAGE_W - iw) / 2, y: (PAGE_H - ih) / 2,
+    x: cx - iw / 2, y: cy - ih / 2,
   };
   const tx = beginTx();
   touch(tx, page);
   page.items = [item, ...page.items.filter((it) => !it.trace)];
   commitTx(tx);
-  clearSelection();
-  if (!['pen', 'hl', 'eraser'].includes(settings.tool)) setTool('pen');
   render();
-  toast('Photo is under the page · tap the picture button to fade, move or remove it');
+  select(page, new Set([item.id]), 'trace');
+  render();
 }
 
 // ---------------------------------------------------------------------------
@@ -2213,9 +2232,9 @@ function drawPreview(cv, t) {
     pts.push(16 + u * (W - 32), H / 2 + Math.sin(u * Math.PI * 2) * 14, Math.sin(u * Math.PI) * 0.85 + 0.1);
   }
   const s = { tool: t, color: tool.color, size: Math.min(tool.size, 26), pts };
-  if (t === 'pen') Object.assign(s, { style: tool.style, sm: tool.smooth, alpha: tool.alpha });
+  if (t === 'pen') Object.assign(s, { style: tool.style, sm: tool.smooth, alpha: (tool.alpha ?? 1) * (tool.style === 'pencil' ? 0.85 : 1) });
   ctx.globalAlpha = (t === 'hl' ? 0.38 : 1) * (s.alpha ?? 1);
-  ctx.fillStyle = inkColor(s.color);
+  ctx.fillStyle = inkFill(ctx, s, inkColor(s.color));
   ctx.fill(getGeom(s).path);
 }
 
@@ -2241,7 +2260,7 @@ function sizePanel(anchor, t, idx) {
     const row = el('div', 'pop-row');
     row.append(el('div', 'pop-row-head', 'Pen type'));
     const seg = el('div', 'segmented full');
-    for (const [v, label] of [['fine', 'Fineliner'], ['pen', 'Pen'], ['brush', 'Brush']]) {
+    for (const [v, label] of [['fine', 'Fineliner'], ['pen', 'Pen'], ['brush', 'Brush'], ['pencil', 'Pencil']]) {
       const b = el('button', tool.style === v ? 'on' : '', label);
       b.type = 'button';
       b.addEventListener('click', () => {
@@ -2304,9 +2323,10 @@ function colorPanel(anchor, t, onPick) {
     b.style.setProperty('--c', inkColor(c));
     b.setAttribute('aria-label', c);
     b.addEventListener('click', () => {
+      // Stays open so you can try colours; tap outside the panel to close it.
       pick(c);
-      closePopover();
-      if (!onPick) renderToolbar();
+      grid.querySelectorAll('.cg-cell').forEach((x) => x.classList.toggle('on', x === b));
+      dot.style.background = inkColor(c);
     });
     grid.append(b);
   }
@@ -2321,11 +2341,8 @@ function colorPanel(anchor, t, onPick) {
   input.value = cur && /^#[0-9a-f]{6}$/i.test(cur) ? cur : settings.custom[t] || '#e07b00';
   input.addEventListener('input', () => {
     dot.style.background = input.value;
+    grid.querySelectorAll('.cg-cell.on').forEach((x) => x.classList.remove('on'));
     pick(input.value);
-  });
-  input.addEventListener('change', () => {
-    closePopover();
-    if (!onPick) renderToolbar();
   });
   custom.append(dot, el('span', '', 'Custom colour…'), input);
   box.append(custom);
