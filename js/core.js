@@ -103,7 +103,7 @@ export function markNbDirty() {
 
 // Saving copies the whole page into storage, so wait until you pause writing
 // (it's also saved when you leave the note or switch apps).
-export function scheduleSave() {
+function scheduleSave() {
   clearTimeout(st.saveTimer);
   st.saveTimer = setTimeout(flush, 1200);
 }

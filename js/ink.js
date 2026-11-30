@@ -22,7 +22,7 @@ export const DEFAULT_SMOOTH = STREAMLINE;
  * Returns a function mapping pressure (0..1) to radius for this stroke.
  * Pen styles: 'fine' (even width), 'pen' (gentle pressure), 'brush' (strong pressure, thin tips).
  */
-export function radiusFn(stroke) {
+function radiusFn(stroke) {
   const base = stroke.size / 2;
   if (stroke.tool === 'hl' || stroke.np || stroke.style === 'fine') return () => base;
   const c = (p) => (p < 0 ? 0 : p > 1 ? 1 : p);
@@ -31,7 +31,7 @@ export function radiusFn(stroke) {
   return (p) => base * (0.4 + 0.85 * Math.sqrt(c(p)));
 }
 
-export class Smoother {
+class Smoother {
   constructor(rf, streamline = STREAMLINE) {
     this.k = 1 - streamline;
     this.rf = rf;
@@ -75,7 +75,7 @@ function stepFor(r) {
 }
 
 /** Appends points along the Catmull-Rom curve from p1 to p2. */
-export function resampleSegment(p0, p1, p2, p3, out, includeStart) {
+function resampleSegment(p0, p1, p2, p3, out, includeStart) {
   const d = Math.hypot(p2.x - p1.x, p2.y - p1.y);
   const n = Math.max(1, Math.ceil(d / stepFor(Math.min(p1.r, p2.r))));
   for (let i = includeStart ? 0 : 1; i <= n; i++) {

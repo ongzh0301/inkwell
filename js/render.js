@@ -11,6 +11,7 @@ import { isDark, inkColor } from './theme.js';
  *   fade    { rec, t } strokes recorded later than t (ms) in recording `rec` are faded (audio replay)
  *   hideId  item id not to draw (text being edited)
  *   noTape  skip study tape (printing)
+ *   noTrace skip tracing photos (printing, flashcards)
  *   dark    force light (false) or dark (true); default follows the app appearance
  */
 export function drawPage(ctx, page, nb, z, view, opts = {}) {
@@ -52,7 +53,9 @@ function withObj(ctx, obj, bbox, view, opts, draw) {
 /** Draws strokes and items in their layer order: pictures, highlighter, ink, text, tape. */
 export function drawObjects(ctx, strokes, items, z, view, opts = {}) {
   const dark = opts.dark ?? isDark();
-  for (const it of items) if (it.type === 'image') withObj(ctx, it, itemBBox(it), view, opts, () => drawItem(ctx, it, z, dark));
+  // Tracing photos first (under everything), then pictures.
+  if (!opts.noTrace) for (const it of items) if (it.trace) withObj(ctx, it, itemBBox(it), view, opts, () => drawItem(ctx, it, z, dark));
+  for (const it of items) if (it.type === 'image' && !it.trace) withObj(ctx, it, itemBBox(it), view, opts, () => drawItem(ctx, it, z, dark));
 
   const fade = opts.fade;
   for (let pass = 0; pass < 2; pass++) {
@@ -105,7 +108,7 @@ export async function snapshot(strokes, items, bbox) {
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, cv.width, cv.height);
   ctx.setTransform(scale, 0, 0, scale, (pad - bbox[0]) * scale, (pad - bbox[1]) * scale);
-  drawObjects(ctx, strokes, items.filter((it) => it.type !== 'tape'), scale, null, { dark: false });
+  drawObjects(ctx, strokes, items.filter((it) => it.type !== 'tape'), scale, null, { dark: false, noTrace: true });
   const blob = await new Promise((r) => cv.toBlob(r, 'image/png'));
   cv.width = cv.height = 0;
   return blob;

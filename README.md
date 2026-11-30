@@ -34,6 +34,7 @@ Your notes are saved **only on your iPad** (inside the app). They are never uplo
 - Tap the selected size again for a panel with a size slider, pen type and **smoothing** (stabiliser)
 - Tap the rainbow colour for a 32-colour picker, any custom colour, and pen **opacity**
 - Pen with Apple Pencil pressure, highlighter (sits under the ink), typed text, pictures from Photos/Files/camera
+- Trace a photo: put a picture under the page (faded, like a photo under paper) and draw over it; adjust its strength, hide, move or remove it from the picture button. It stays out of the way of the lasso and is left out of PDFs
 - Eraser: *Whole stroke* or *Precise* (erases just the part you touch)
 - **Draw and hold** to snap a rough line, circle, oval, rectangle, triangle or zig-zag into a clean shape;
   keep the pen down and move it to resize or re-angle the shape, lift to place it

@@ -97,13 +97,32 @@ function fitLine(P, L) {
   return { kind: 'line', a, b };
 }
 
+/**
+ * Drops the cluster of points where the pen rested (at the start, and while
+ * holding at the end), keeping one point at the resting spot.
+ */
+function trimDwell(P, R = 6) {
+  if (P.length < 6) return P;
+  const last = P[P.length - 1];
+  let j = P.length - 1;
+  while (j > 0 && dist(P[j - 1], last) < R) j--;
+  const first = P[0];
+  let i = 0;
+  while (i < j && dist(P[i + 1], first) < R) i++;
+  const out = [first, ...P.slice(i + 1, j), last];
+  return out.length >= 4 ? out : P;
+}
+
 /** Returns a shape description, or null if the stroke doesn't look like a shape. */
 export function snapShape(flat) {
-  const P = [];
+  let P = [];
   for (let i = 0; i + 2 < flat.length; i += 3) {
     const q = { x: flat[i], y: flat[i + 1] };
-    if (!P.length || dist(q, P[P.length - 1]) > 0.5) P.push(q);
+    // Thin out the points so the tiny wobble of a resting pen doesn't add up to
+    // a lot of extra path length (which made held lines look curvy).
+    if (!P.length || dist(q, P[P.length - 1]) > 2) P.push(q);
   }
+  P = trimDwell(P);
   if (P.length < 4) return null;
   let L = 0;
   for (let i = 1; i < P.length; i++) L += dist(P[i], P[i - 1]);

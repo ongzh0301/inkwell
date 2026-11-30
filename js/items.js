@@ -51,7 +51,7 @@ function wrapPara(para, w) {
   return out;
 }
 
-export function textLayout(it) {
+function textLayout(it) {
   let L = layoutCache.get(it);
   if (L) return L;
   measureCtx.font = `${it.size}px ${FONT}`;
@@ -93,6 +93,7 @@ export function itemAt(page, x, y, type, pad = 0) {
   const items = page.items || [];
   for (let i = items.length - 1; i >= 0; i--) {
     const it = items[i];
+    if (it.trace) continue; // a tracing photo sits under the paper: never picked by a tap
     if (type && it.type !== type) continue;
     const b = itemRect(it);
     let px = x, py = y;
@@ -139,7 +140,7 @@ function loadEntry(blobId) {
   return e;
 }
 
-export const getImage = (blobId) => loadEntry(blobId).img;
+const getImage = (blobId) => loadEntry(blobId).img;
 
 /** Waits until all pictures in these items are loaded (for printing and snapshots). */
 export function loadImages(items) {
@@ -188,6 +189,8 @@ function roundRectPath(ctx, x, y, w, h, r) {
   ctx.arcTo(x, y, x + w, y, r);
   ctx.closePath();
 }
+
+export const TRACE_FADE = 0.35; // default see-through amount for tracing photos
 
 export const TAPE_COLORS = ['#f2b33d', '#6fb8ea', '#ee87a6', '#8ccf6b'];
 
@@ -239,7 +242,14 @@ export function drawItem(ctx, it, z, dark = false) {
 function drawItemFlat(ctx, it, z, dark) {
   if (it.type === 'image') {
     const img = getImage(it.blob);
-    if (img) ctx.drawImage(img, it.x, it.y, it.w, it.h);
+    if (it.trace) {
+      // Tracing photo: faded, like a picture seen through the paper.
+      if (it.traceHidden || !img) return;
+      const a = ctx.globalAlpha;
+      ctx.globalAlpha = a * (it.fade ?? TRACE_FADE) * (dark ? 0.8 : 1);
+      ctx.drawImage(img, it.x, it.y, it.w, it.h);
+      ctx.globalAlpha = a;
+    } else if (img) ctx.drawImage(img, it.x, it.y, it.w, it.h);
     else {
       ctx.fillStyle = dark ? '#2c2c31' : '#ecebe6';
       ctx.fillRect(it.x, it.y, it.w, it.h);

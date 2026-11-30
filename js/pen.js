@@ -53,7 +53,7 @@ function sameFav(f) {
   return true;
 }
 
-export function applyFavourite(f) {
+function applyFavourite(f) {
   const t = settings.tools[f.tool];
   t.color = f.color;
   t.size = f.size;

@@ -178,7 +178,7 @@ export async function printNotebook(nb, pages) {
     cv.height = PAGE_H * scale;
     const ctx = cv.getContext('2d');
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
-    drawPage(ctx, page, nb, scale, null, { noTape: true, dark: false });
+    drawPage(ctx, page, nb, scale, null, { noTape: true, noTrace: true, dark: false });
     const blob = await new Promise((r) => cv.toBlob(r, 'image/png'));
     cv.width = cv.height = 0; // free canvas memory on iOS
     const img = new Image();

@@ -12,7 +12,7 @@ import { PAGE_W, PAGE_H, paperPicker } from './paper.js';
 import { LiveStroke, getGeom, invalidateGeom, DEFAULT_SMOOTH } from './ink.js';
 import { openPopover, closePopover, isOpenFor, closedByThis } from './popover.js';
 import { drawPage, drawInkStroke, drawObjects } from './render.js';
-import { itemBBox, itemRect, itemCenter, itemAt, FONT, LINE_HEIGHT, TAPE_COLORS, prepareImage, onImageReady } from './items.js';
+import { itemBBox, itemRect, itemCenter, itemAt, FONT, LINE_HEIGHT, TAPE_COLORS, TRACE_FADE, prepareImage, onImageReady } from './items.js';
 import { snapShape, adjustShape, shapeToFlat } from './shapes.js';
 import { isDark, inkColor, setTheme, createThemeSwitch } from './theme.js';
 import * as db from './db.js';
@@ -86,6 +86,8 @@ export function initEditor({ onClose }) {
   stage.addEventListener('pointermove', onPointerMove);
   stage.addEventListener('pointerup', onPointerUp);
   stage.addEventListener('pointercancel', onPointerUp);
+  // Safety net: if iPadOS loses a "lifted" event, the pointer still loses capture.
+  stage.addEventListener('lostpointercapture', (e) => setTimeout(() => releaseLostPointer(e), 0));
   stage.addEventListener('pointerleave', (e) => {
     if (e.pointerType !== 'touch' && !st.action && (st.cursor || st.hover)) {
       st.cursor = null;
@@ -111,7 +113,7 @@ export function initEditor({ onClose }) {
   });
 
   document.querySelectorAll('#editor .tool').forEach((b) => b.addEventListener('click', () => setTool(b.dataset.tool)));
-  $('tool-image').addEventListener('click', () => imageInput.click());
+  $('tool-image').addEventListener('click', openImagePanel);
   imageInput.addEventListener('change', onImagePicked);
   $('btn-back').addEventListener('click', close);
   $('btn-pages').addEventListener('click', togglePagesPanel);
@@ -142,7 +144,10 @@ export function initEditor({ onClose }) {
     api.onPagesChanged?.();
   });
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') flush();
+    if (document.visibilityState === 'hidden') {
+      resetInput();
+      flush();
+    }
   });
   window.addEventListener('pagehide', () => flush());
 
@@ -305,8 +310,9 @@ function render() {
 
 const pictures = new Map(); // pageId -> { cv, z, dpr, dark, ver, paper }
 // Kept small: Safari on iPad has a tight canvas-memory budget.
-const MAX_PICTURES = 3;
-const MAX_PICTURE_PX = 8e6; // ~32 MB each; bigger (very zoomed-in) pages are drawn directly
+const MAX_PICTURES = 4;
+const MAX_TOTAL_PX = 12e6;  // ~48 MB for all of them together
+const MAX_PICTURE_PX = 6e6; // ~24 MB each; bigger (very zoomed-in) pages are drawn directly
 
 function isMoving() {
   return !!(st.gesture || st.momentum || st.mousePan || st.wheelAt ||
@@ -333,19 +339,27 @@ function pagePicture(page, z, dark) {
   const w = Math.round(PAGE_W * z * st.dpr), h = Math.round(PAGE_H * z * st.dpr);
   if (w * h > MAX_PICTURE_PX) return e && e.key === key ? e : null;
   let cv = e ? e.cv : null;
-  if (!cv) {
-    if (pictures.size >= MAX_PICTURES) {
-      const [oldId, old] = pictures.entries().next().value;
-      pictures.delete(oldId);
-      cv = old.cv; // reuse the oldest canvas
-    } else {
-      cv = document.createElement('canvas');
-    }
-  }
   pictures.delete(page.id);
+  // Stay inside a total memory budget: free the least recently used pictures.
+  let total = w * h;
+  for (const p of pictures.values()) total += p.cv.width * p.cv.height;
+  while (pictures.size && (pictures.size >= MAX_PICTURES || total > MAX_TOTAL_PX)) {
+    const [oldId, old] = pictures.entries().next().value;
+    pictures.delete(oldId);
+    total -= old.cv.width * old.cv.height;
+    if (!cv) cv = old.cv; // reuse its canvas
+    else old.cv.width = old.cv.height = 0;
+  }
+  if (!cv) cv = document.createElement('canvas');
   cv.width = w;
   cv.height = h;
   const pctx = cv.getContext('2d', { alpha: false });
+  if (!pctx) {
+    // Out of canvas memory: drop the cache and draw pages directly instead.
+    cv.width = cv.height = 0;
+    clearPictures();
+    return null;
+  }
   pctx.setTransform(z * st.dpr, 0, 0, z * st.dpr, 0, 0);
   drawPage(pctx, page, st.nb, z, null, {});
   e = { cv, z, key };
@@ -591,9 +605,51 @@ const PALM_SIZE = 110;
 const isPalm = (e) => (e.width || 0) > PALM_SIZE && (e.height || 0) > PALM_SIZE;
 const penRecently = (ms) => performance.now() - (st.lastPen || -1e9) < ms;
 
+/**
+ * Recovers from a pointer whose "lifted" event never arrived (iPadOS can drop it
+ * after a system swipe, a notification or Scribble). Without this the app keeps
+ * thinking the pen is still down and ignores all writing and scrolling.
+ */
+function recoverStuckInput(e) {
+  const a = st.action;
+  if (a && a.pointerId !== e.pointerId) {
+    const samePen = e.pointerType !== 'touch' && a.pointerType === e.pointerType; // only one pen/mouse can be down
+    const newTouch = e.pointerType === 'touch' && e.isPrimary && a.pointerType === 'touch';
+    const silentPen = e.pointerType === 'touch' && a.pointerType === 'pen' && performance.now() - (a.lastEv || a.t0) > STUCK_MS;
+    if (samePen || newTouch || silentPen) finishAction();
+  }
+  // The first finger of a new touch: any fingers we still remember are gone.
+  if (e.pointerType === 'touch' && e.isPrimary && (st.touches.size || st.gesture)) {
+    st.touches.clear();
+    st.gesture = null;
+  }
+}
+
+function releaseLostPointer(e) {
+  const a = st.action;
+  if (a && a.pointerId === e.pointerId) finishAction();
+  else if (st.touches.has(e.pointerId)) {
+    st.touches.delete(e.pointerId);
+    if (st.gesture && !st.touches.size) endGesture(true);
+  }
+}
+
+/** Forget every pointer (the app was hidden mid-stroke). */
+function resetInput() {
+  if (st.action) finishAction();
+  st.touches.clear();
+  st.gesture = null;
+  st.mousePan = null;
+  stopMomentum();
+  if (isWheelOpen()) closeWheel();
+}
+
+const STUCK_MS = 1500; // a pen stroke with no events for this long is treated as lifted
+
 function onPointerDown(e) {
   if (e.pointerType === 'pen') st.lastPen = performance.now();
   if (!st.open || e.target.closest('.stage-ui')) return;
+  recoverStuckInput(e);
   if (closedByThis(e)) return; // this tap only closed a colour/size panel
   stopMomentum();
   pasteMenu.hidden = true;
@@ -675,6 +731,13 @@ function onPointerMove(e) {
     clampCam();
     requestRender();
     return;
+  }
+  if (a && a.pointerId === e.pointerId) {
+    a.lastEv = performance.now();
+    if (e.pointerType === 'pen' && e.buttons === 0 && e.pressure === 0) {
+      finishAction(); // pen is hovering: its "lifted" event was lost
+      return;
+    }
   }
   if (!a || a.pointerId !== e.pointerId) {
     // Hover (mouse, or Apple Pencil hover on supported iPads): eraser ring, or a
@@ -1340,6 +1403,7 @@ function selectInLasso(a) {
     if (total && inside / total >= 0.5) ids.add(s.id);
   }
   for (const it of page.items) {
+    if (it.trace) continue; // the tracing photo stays put under the page
     const b = itemBBox(it);
     if (pointInPoly((b[0] + b[2]) / 2, (b[1] + b[3]) / 2, poly)) ids.add(it.id);
   }
@@ -1482,12 +1546,13 @@ function paste(pi, x, y) {
 function showPasteMenu(pi, x, y) {
   const page = st.pages[pi];
   pasteMenu.replaceChildren();
-  if (page.strokes.length || page.items.length) {
+  const items = page.items.filter((it) => !it.trace);
+  if (page.strokes.length || items.length) {
     const all = el('button', '', 'Select all');
     all.type = 'button';
     all.addEventListener('click', () => {
       pasteMenu.hidden = true;
-      select(page, new Set([...page.strokes, ...page.items].map((o) => o.id)));
+      select(page, new Set([...page.strokes, ...items].map((o) => o.id)));
     });
     pasteMenu.append(all);
   }
@@ -1774,15 +1839,91 @@ function updateEditingStyle(patch) {
 // ---------------------------------------------------------------------------
 // Pictures
 
+// ---- Pictures and tracing photos
+
+let imageMode = 'insert'; // what the next picked file is for: 'insert' or 'trace'
+
+const traceOf = (page) => page.items.find((it) => it.trace);
+
+/** Image button: insert a picture, or put a photo under the page to trace over. */
+function openImagePanel() {
+  const anchor = $('tool-image');
+  if (isOpenFor(anchor)) return closePopover();
+  const pi = currentPageIndex(), page = st.pages[pi];
+  const trace = traceOf(page);
+  const box = el('div', 'pop image-pop');
+  const pick = (mode) => {
+    imageMode = mode;
+    closePopover();
+    imageInput.click();
+  };
+  const item = (label, sub, icon, onClick) => {
+    const b = el('button', 'pop-item tall');
+    b.type = 'button';
+    b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg><span><span></span><small></small></span>`;
+    b.querySelector('span span').textContent = label;
+    b.querySelector('small').textContent = sub;
+    b.addEventListener('click', onClick);
+    return b;
+  };
+  const list = el('div', 'pop-items');
+  list.append(
+    item('Insert picture', 'Add a photo to your notes', '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m21 16-5-5-8 8"/>', () => pick('insert')),
+    item(trace ? 'Change tracing photo' : 'Trace a photo', 'Put a photo under the page and draw over it', '<rect x="6" y="3" width="13" height="17" rx="1.5"/><path d="M3 7v12.5A1.5 1.5 0 0 0 4.5 21H15"/><path d="m9 15 2.5-3 2 2 1.5-2 2 3"/>', () => pick('trace')),
+  );
+  box.append(list);
+
+  if (trace) {
+    // Changes are collected into one undo step, saved when the panel closes.
+    const tx = beginTx();
+    touch(tx, page);
+    const update = (patch) => {
+      page.items = page.items.map((it) => (it.id === trace.id ? { ...it, ...patch } : it));
+      render();
+    };
+    const cur = () => traceOf(page) || trace;
+    const sec = el('div', 'pop-section');
+    sec.append(el('div', 'pop-section-title', 'Tracing photo'));
+    sec.append(sliderRow('Photo strength', 10, 90, 1, Math.round((trace.fade ?? TRACE_FADE) * 100), (v) => `${Math.round(v)}%`, (v) => update({ fade: Math.round(v) / 100 })));
+    sec.append(toggleRow('Show photo', 'Hide it to check your drawing on its own', !trace.traceHidden, (v) => update({ traceHidden: !v })));
+    const row = el('div', 'pop-buttons');
+    const adjust = el('button', 'btn ghost small', 'Move / resize');
+    adjust.type = 'button';
+    adjust.addEventListener('click', () => {
+      if (cur().traceHidden) update({ traceHidden: false });
+      closePopover(); // saves the changes
+      setTool('lasso');
+      select(page, new Set([trace.id]));
+      toast('Drag to move · corner to resize · tap the page when done');
+    });
+    const remove = el('button', 'btn small danger', 'Remove');
+    remove.type = 'button';
+    remove.addEventListener('click', () => {
+      page.items = page.items.filter((it) => it.id !== trace.id);
+      closePopover();
+      render();
+    });
+    row.append(adjust, remove);
+    sec.append(row);
+    box.append(sec);
+    openPopover(anchor, box, { onClose: () => commitTx(tx) });
+    return;
+  }
+  openPopover(anchor, box);
+}
+
 async function onImagePicked(e) {
   const file = e.target.files[0];
   e.target.value = '';
   if (!file || !st.open) return;
+  const mode = imageMode;
+  imageMode = 'insert';
   try {
-    const { blob, w, h } = await prepareImage(file);
+    const { blob, w, h } = await prepareImage(file, mode === 'trace' ? 2000 : 1600);
     const id = uid();
     await db.putBlob(id, blob);
     const pi = currentPageIndex();
+    if (mode === 'trace') return addTracePhoto(pi, id, w, h);
     const k = Math.min(1, (PAGE_W * 0.6) / w, (PAGE_H * 0.45) / h);
     const iw = w * k, ih = h * k;
     const cy = st.cam.y + st.h / 2 / st.cam.z - pageTop(pi);
@@ -1796,6 +1937,26 @@ async function onImagePicked(e) {
     console.error(err);
     toast("That picture couldn't be added");
   }
+}
+
+/** Puts a photo under the page (fitted to it), replacing this page's old one. */
+function addTracePhoto(pi, blobId, w, h) {
+  const page = st.pages[pi];
+  const margin = 16;
+  const k = Math.min((PAGE_W - margin * 2) / w, (PAGE_H - margin * 2) / h);
+  const iw = w * k, ih = h * k;
+  const item = {
+    id: uid(), type: 'image', trace: true, fade: TRACE_FADE, blob: blobId, w: iw, h: ih,
+    x: (PAGE_W - iw) / 2, y: (PAGE_H - ih) / 2,
+  };
+  const tx = beginTx();
+  touch(tx, page);
+  page.items = [item, ...page.items.filter((it) => !it.trace)];
+  commitTx(tx);
+  clearSelection();
+  if (!['pen', 'hl', 'eraser'].includes(settings.tool)) setTool('pen');
+  render();
+  toast('Photo is under the page · tap the picture button to fade, move or remove it');
 }
 
 // ---------------------------------------------------------------------------
