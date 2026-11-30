@@ -121,11 +121,13 @@ export async function importBackup(file) {
       for (const it of Array.isArray(p.items) ? p.items : []) {
         if (!it || !['text', 'image', 'tape'].includes(it.type)) continue;
         const base = { id: uid(), type: it.type, x: num(it.x), y: num(it.y), w: Math.max(1, num(it.w, 100)) };
+        if (num(it.rot)) base.rot = num(it.rot);
         if (it.type === 'text') items.push({ ...base, text: String(it.text || ''), size: num(it.size, 18), color: color(it.color, '#1d1d22') });
         else if (it.type === 'tape') items.push({ ...base, h: num(it.h, 20), color: color(it.color, '#f2b33d'), hidden: !!it.hidden });
         else {
           const blob = await mapBlob(it.blob);
-          if (blob) items.push({ ...base, h: num(it.h, 100), blob });
+          const extra = it.trace ? { trace: true, fade: Math.min(0.9, Math.max(0.1, num(it.fade, 0.35))), traceHidden: !!it.traceHidden } : {};
+          if (blob) items.push({ ...base, h: num(it.h, 100), blob, ...extra });
         }
       }
       const id = uid();
