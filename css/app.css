@@ -1626,3 +1626,11 @@ dialog::backdrop { background: rgba(20, 20, 26, 0.35); }
 .pop-section-title { font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
 .pop-buttons { display: flex; gap: 8px; }
 .pop-buttons .btn { flex: 1; }
+
+/* Problem log */
+.log-list { display: flex; flex-direction: column; gap: 8px; max-height: 50vh; overflow-y: auto; margin-bottom: 4px; }
+.log-row { padding: 8px 10px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); }
+.log-row.error, .log-row.freeze { border-color: var(--danger); }
+.log-head { font-size: 12px; font-weight: 600; color: var(--muted); }
+.log-msg { font-size: 14px; word-break: break-word; }
+.log-ctx { font-size: 12px; color: var(--muted); word-break: break-word; }

@@ -136,6 +136,15 @@ function loadEntry(blobId) {
       return img;
     }).catch(() => null);
     imgCache.set(blobId, e);
+    // Keep only recent pictures decoded (each photo can take ~10 MB).
+    if (imgCache.size > 48) {
+      const [oldId, old] = imgCache.entries().next().value;
+      imgCache.delete(oldId);
+      if (old.img) URL.revokeObjectURL(old.img.src);
+    }
+  } else {
+    imgCache.delete(blobId);
+    imgCache.set(blobId, e); // most recently used
   }
   return e;
 }

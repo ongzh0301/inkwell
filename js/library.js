@@ -28,7 +28,10 @@ let subjects = [];
 let cards = [];
 
 export function initLibrary({ onOpen }) {
-  onOpenCb = onOpen;
+  onOpenCb = (id) => {
+    freeCanvases($('nb-grid')); // thumbnails are redrawn when you come back; free their memory while writing
+    onOpen(id);
+  };
   $('btn-new').addEventListener('click', newNote);
   $('btn-import').addEventListener('click', () => $('import-file').click());
   $('btn-backup').addEventListener('click', async () => {

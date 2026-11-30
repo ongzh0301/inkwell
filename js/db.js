@@ -24,7 +24,15 @@ function openDB() {
       };
       r.onsuccess = () => {
         const db = r.result;
-        db.onversionchange = () => db.close();
+        db.onversionchange = () => {
+          db.close();
+          dbPromise = null;
+        };
+        // iPad Safari sometimes drops the storage connection (e.g. after the app
+        // was in the background): forget it so the next save opens a new one.
+        db.onclose = () => {
+          dbPromise = null;
+        };
         resolve(db);
       };
       r.onerror = () => {
@@ -52,8 +60,13 @@ function done(tx) {
 }
 
 async function store(name, mode = 'readonly') {
-  const db = await openDB();
-  return db.transaction(name, mode).objectStore(name);
+  try {
+    return (await openDB()).transaction(name, mode).objectStore(name);
+  } catch {
+    // Connection lost ("database connection is closing"): reopen once.
+    dbPromise = null;
+    return (await openDB()).transaction(name, mode).objectStore(name);
+  }
 }
 
 const getAll = async (name) => req((await store(name)).getAll());

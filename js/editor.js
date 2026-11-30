@@ -26,6 +26,7 @@ import {
   undo, redo, newPage, syncPageIds,
 } from './core.js';
 import { initPagesPanel, togglePagesPanel } from './pages-panel.js';
+import { initDiagnostics, logEvent, readLog, clearLog } from './diag.js';
 import { initRecorder, stopRecording, unloadPlayer } from './recorder.js';
 import { initStudy } from './study.js';
 import { initPen, renderFavs, placeDock, swapToPrevious, openWheel, closeWheel, isWheelOpen, wheelMove, wheelUp, isScribble } from './pen.js';
@@ -157,6 +158,15 @@ export function initEditor({ onClose }) {
   initRecorder();
   initStudy();
   initPen();
+  initDiagnostics(() => {
+    if (!st.open) return { screen: 'library' };
+    const pi = currentPageIndex();
+    return {
+      tool: settings.tool, doing: st.action ? st.action.type : st.gesture ? 'gesture' : 'idle',
+      page: `${pi + 1}/${st.pages.length}`, strokes: st.pages[pi]?.strokes.length ?? 0,
+      zoom: st.cam.z.toFixed(2), fingers: st.touches.size, pics: pictures.size,
+    };
+  }, () => st.open && resetInput()); // after an unexpected error, never stay stuck
 }
 
 export async function openNotebook(id) {
@@ -576,6 +586,24 @@ function clearInkLayer() {
 // ---------------------------------------------------------------------------
 // Pointer input
 
+// The live-ink canvas keeps one saved state (its page clip) per stroke. Counted,
+// so a stroke that ended oddly can never leave clips piled up (which would hide
+// everything drawn after it).
+let inkDepth = 0;
+
+function inkRestore() {
+  while (inkDepth > 0) {
+    ctxInk.restore();
+    inkDepth--;
+  }
+}
+
+function inkSave() {
+  inkRestore();
+  ctxInk.save();
+  inkDepth = 1;
+}
+
 function capture(e) {
   try {
     stage.setPointerCapture(e.pointerId);
@@ -614,22 +642,33 @@ const penRecently = (ms) => performance.now() - (st.lastPen || -1e9) < ms;
  */
 function recoverStuckInput(e) {
   const a = st.action;
-  if (a && a.pointerId !== e.pointerId) {
+  if (a) {
+    // A pointer can't go down twice: if it does, its "lifted" was lost.
+    const again = a.pointerId === e.pointerId;
     const samePen = e.pointerType !== 'touch' && a.pointerType === e.pointerType; // only one pen/mouse can be down
     const newTouch = e.pointerType === 'touch' && e.isPrimary && a.pointerType === 'touch';
     const silentPen = e.pointerType === 'touch' && a.pointerType === 'pen' && performance.now() - (a.lastEv || a.t0) > STUCK_MS;
-    if (samePen || newTouch || silentPen) finishAction();
+    if (again || samePen || newTouch || silentPen) {
+      logEvent('recover', `lost lift (${a.type}, ${again ? 'same pointer' : samePen ? 'new pen' : newTouch ? 'new finger' : 'quiet pen'})`);
+      finishAction();
+    }
   }
+  if (st.touches.has(e.pointerId)) st.touches.delete(e.pointerId);
   // The first finger of a new touch: any fingers we still remember are gone.
   if (e.pointerType === 'touch' && e.isPrimary && (st.touches.size || st.gesture)) {
+    logEvent('recover', `${st.touches.size} stale finger(s)`);
     st.touches.clear();
     st.gesture = null;
   }
+  if (st.wheel && st.wheel.pointerId === e.pointerId) st.wheel.pointerId = null;
 }
 
 function releaseLostPointer(e) {
   const a = st.action;
-  if (a && a.pointerId === e.pointerId) finishAction();
+  if (a && a.pointerId === e.pointerId) {
+    logEvent('recover', `lost capture (${a.type})`);
+    finishAction();
+  }
   else if (st.touches.has(e.pointerId)) {
     st.touches.delete(e.pointerId);
     if (st.gesture && !st.touches.size) endGesture(true);
@@ -737,6 +776,7 @@ function onPointerMove(e) {
   if (a && a.pointerId === e.pointerId) {
     a.lastEv = performance.now();
     if (e.pointerType === 'pen' && e.buttons === 0 && e.pressure === 0) {
+      logEvent('recover', 'pen hovering mid-stroke');
       finishAction(); // pen is hovering: its "lifted" event was lost
       return;
     }
@@ -995,7 +1035,7 @@ function startAction(e, p, toolOverride = null) {
     liveLayer.style.opacity = stroke.alpha ? String(stroke.alpha) : '';
     clearInkLayer();
     setPageTransform(ctxInk, page);
-    ctxInk.save();
+    inkSave();
     ctxInk.beginPath();
     ctxInk.rect(0, 0, PAGE_W, PAGE_H);
     ctxInk.clip();
@@ -1073,7 +1113,7 @@ function finishAction() {
 
   if (a.type === 'ink') {
     clearTimeout(a.holdTimer);
-    ctxInk.restore();
+    inkRestore();
     const page = st.pages[a.page];
     const pts = a.stroke.pts;
     let consumed = false;
@@ -1164,7 +1204,7 @@ function cancelAction() {
   if (a.type === 'ink') {
     clearTimeout(a.holdTimer);
     st.action = null;
-    ctxInk.restore();
+    inkRestore();
     clearInkLayer();
     liveLayer.classList.remove('hl');
     liveLayer.style.opacity = '';
@@ -2537,6 +2577,34 @@ function appearancePicker() {
   return wrap;
 }
 
+/** Shows what the problem log caught (errors, freezes, recovered input). */
+async function openProblemLog() {
+  const list = readLog();
+  const box = el('div', 'log-list');
+  if (!list.length) box.append(el('p', 'menu-hint', 'Nothing logged. If the app ever freezes, reopen it and look here.'));
+  for (const x of list) {
+    const row = el('div', 'log-row ' + x.kind);
+    const d = new Date(x.t);
+    row.append(el('div', 'log-head', `${d.toLocaleDateString()} ${d.toLocaleTimeString()} · ${x.kind}`), el('div', 'log-msg', x.msg));
+    if (x.ctx) row.append(el('div', 'log-ctx', x.ctx));
+    box.append(row);
+  }
+  const text = () => list.map((x) => `${new Date(x.t).toISOString()} ${x.kind}: ${x.msg} | ${x.ctx}`).join('\n');
+  const r = await openDialog({
+    title: 'Problem log', body: box, wide: true,
+    actions: [{ label: 'Clear', value: 'clear' }, { label: 'Copy', value: 'copy' }, { label: 'Done', value: null, kind: 'primary' }],
+  });
+  if (r === 'clear') clearLog();
+  if (r === 'copy') {
+    try {
+      await navigator.clipboard.writeText(text());
+      toast('Copied');
+    } catch {
+      toast("Couldn't copy");
+    }
+  }
+}
+
 async function openMenu() {
   endTextEdit();
   const body = document.createElement('div');
@@ -2598,5 +2666,7 @@ async function openMenu() {
   tips.className = 'menu-hint';
   tips.textContent = 'Two-finger tap = undo · three-finger tap = redo · pinch to zoom · X key = previous tool.';
   body.append(tips);
+  const n = readLog().filter((x) => x.kind !== 'recover').length;
+  body.append(menuButton(n ? `Problem log (${n})` : 'Problem log', '', openProblemLog));
   await openDialog({ title: 'Note settings', body, actions: [{ label: 'Done', value: true, kind: 'primary' }] });
 }

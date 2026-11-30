@@ -5,6 +5,7 @@
 import { PAGE_W, PAGE_H, PAGE_GAP } from './paper.js';
 import * as db from './db.js';
 import { clamp, uid } from './util.js';
+import { logEvent } from './diag.js';
 
 export const MARGIN = 20;
 const UNDO_LIMIT = 200;
@@ -128,8 +129,11 @@ export async function flush() {
     await Promise.all(writes);
   } catch (err) {
     console.error('Save failed', err);
+    logEvent('save', `save failed: ${err && (err.message || err.name || err)}`);
     for (const id of ids) st.dirty.add(id);
     st.nbDirty = true;
+    clearTimeout(st.saveTimer);
+    st.saveTimer = setTimeout(flush, 3000); // try again shortly
   }
 }
 
