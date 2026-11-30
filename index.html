@@ -9,6 +9,19 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Inkwell">
   <meta name="theme-color" content="#f7f6f3">
+  <script>
+    // Before anything is drawn: pick the saved theme, so the page and the iPad's
+    // status-bar strip (which follows theme-color) start in the right colours.
+    (function () {
+      try {
+        var s = JSON.parse(localStorage.getItem('inkwell.settings.v1') || '{}');
+        var t = s.theme || 'auto';
+        var dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+        document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+        document.querySelector('meta[name=theme-color]').setAttribute('content', dark ? '#18181b' : '#f7f6f3');
+      } catch (e) {}
+    })();
+  </script>
   <meta name="format-detection" content="telephone=no">
   <title>Inkwell</title>
   <link rel="manifest" href="manifest.webmanifest">
