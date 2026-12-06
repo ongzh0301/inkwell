@@ -1,7 +1,7 @@
 // Offline support. Online: always fetch the latest files (so updates show up
 // on the next launch). Offline or slow network: fall back to the saved copy.
 
-const CACHE = 'inkwell-v18';
+const CACHE = 'inkwell-v19';
 const ASSETS = [
   './',
   './index.html',

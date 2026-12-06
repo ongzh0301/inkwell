@@ -5,21 +5,19 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
-  <!-- The iPad draws the clock/battery strip in the theme-color, which is set from the
-       saved light/dark theme as the app opens (script below). -->
+  <!-- The iPad draws the clock/battery strip in the theme-color. It only reads it when
+       the app opens, so it's always dark: it can never be left the wrong colour. -->
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Inkwell">
-  <meta name="theme-color" content="#f7f6f3">
+  <meta name="theme-color" content="#18181b">
   <script>
-    // Before anything is drawn: pick the saved theme, so the page and the iPad's
-    // status-bar strip (which follows theme-color) start in the right colours.
+    // Before anything is drawn: pick the saved theme, so the page starts in the right colours.
     (function () {
       try {
         var s = JSON.parse(localStorage.getItem('inkwell.settings.v1') || '{}');
         var t = s.theme || 'auto';
         var dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
         document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
-        document.querySelector('meta[name=theme-color]').setAttribute('content', dark ? '#18181b' : '#f7f6f3');
       } catch (e) {}
     })();
   </script>
